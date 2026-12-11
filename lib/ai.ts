@@ -60,44 +60,85 @@ function extractJson(content: string): Record<string, unknown> {
   }
 }
 
+/** Statuses that usually mean "busy", not "bad request": worth one more try. */
+const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+const MAX_ATTEMPTS = 3;
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Short exponential backoff (with jitter) so a demand spike can clear. */
+function backoff(attempt: number, retryAfterSeconds?: number): number {
+  const header = retryAfterSeconds && retryAfterSeconds > 0 ? Math.min(retryAfterSeconds * 1000, 8000) : 0;
+  return header || 800 * 2 ** (attempt - 1) + Math.floor(Math.random() * 400);
+}
+
+async function requestModel(system: string, user: string): Promise<Response> {
+  return fetch(endpoint(), {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${env.aiApiKey}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model: env.aiModel,
+      temperature: 0.3,
+      max_tokens: 3000,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+    }),
+    signal: AbortSignal.timeout(40_000),
+  });
+}
+
 async function callModel(system: string, user: string): Promise<Record<string, unknown>> {
   if (!isAiConfigured) {
     throw new Error("AI is not configured. Add AI_API_KEY (and optionally AI_BASE_URL / AI_MODEL) to the environment.");
   }
 
-  let res: Response;
-  try {
-    res = await fetch(endpoint(), {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${env.aiApiKey}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        model: env.aiModel,
-        temperature: 0.3,
-        max_tokens: 3000,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
-      }),
-      signal: AbortSignal.timeout(40_000),
-    });
-  } catch (e) {
-    throw new Error(e instanceof Error && e.name === "TimeoutError" ? "The AI took too long. Try again." : "Could not reach the AI provider.");
+  let lastError = "Could not reach the AI provider.";
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    let res: Response;
+    try {
+      res = await requestModel(system, user);
+    } catch (e) {
+      const timedOut = e instanceof Error && e.name === "TimeoutError";
+      lastError = timedOut ? "The AI took too long. Try again." : "Could not reach the AI provider.";
+      // Network hiccups get one retry; timeouts are costly, so do not repeat them.
+      if (!timedOut && attempt < 2) {
+        await wait(backoff(attempt));
+        continue;
+      }
+      throw new Error(lastError);
+    }
+
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      const detail = body.replace(/\s+/g, " ").slice(0, 180);
+      lastError = `AI request failed (${res.status})${detail ? `: ${detail}` : "."}`;
+
+      if (RETRYABLE_STATUS.has(res.status) && attempt < MAX_ATTEMPTS) {
+        const retryAfter = Number(res.headers.get("retry-after"));
+        await wait(backoff(attempt, Number.isFinite(retryAfter) ? retryAfter : undefined));
+        continue;
+      }
+      if (res.status === 429 || res.status === 503) {
+        throw new Error("The AI provider is busy right now. Please try again in a minute.");
+      }
+      throw new Error(lastError);
+    }
+
+    const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const content = json.choices?.[0]?.message?.content;
+    if (!content) throw new Error("The AI returned an empty response. Try again.");
+    return extractJson(content);
   }
 
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    const detail = body.replace(/\s+/g, " ").slice(0, 180);
-    throw new Error(`AI request failed (${res.status})${detail ? `: ${detail}` : "."}`);
-  }
-
-  const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  const content = json.choices?.[0]?.message?.content;
-  if (!content) throw new Error("The AI returned an empty response. Try again.");
-  return extractJson(content);
+  throw new Error(lastError);
 }
 
 function text(value: unknown, max: number): string {
