@@ -1,13 +1,16 @@
 import type { ReactNode } from "react";
 import { getActiveSchools, getSchools, getSettings } from "@/lib/data";
+import { isAiConfigured } from "@/lib/env";
 import { compactNaira, formatDate, formatNaira } from "@/lib/format";
+import { NEWS_FEEDS } from "@/lib/news";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getRequestTime } from "@/lib/time";
-import { GENERAL_SCHOOL_ID, type SponsorBanner as SponsorBannerRow } from "@/lib/types";
+import { GENERAL_SCHOOL_ID, type MarketDraft, type SponsorBanner as SponsorBannerRow } from "@/lib/types";
 import { BannerPanel } from "./BannerPanel";
 import { LiquidityPanel } from "./LiquidityPanel";
 import { PartnerPanel, type Partner } from "./PartnerPanel";
 import { PrizePoolPanel, type PoolWeek } from "./PrizePoolPanel";
+import { NewsPanel } from "./NewsPanel";
 import { ProposerPanel } from "./ProposerPanel";
 import { RewardsPanel, type AdminTask } from "./RewardsPanel";
 import { RoomsPanel, type AdminRoom } from "./RoomsPanel";
@@ -244,6 +247,25 @@ export async function SchedulesSection() {
       <section className="space-y-3">
         <SectionHeading title="Repeating markets" count={schedules.length} />
         <SchedulePanel schools={[{ id: GENERAL_SCHOOL_ID, short_name: "All universities" }, ...active.map((sc) => ({ id: sc.id, short_name: sc.short_name }))]} schedules={schedules} />
+      </section>
+    );
+  });
+}
+
+export async function NewsSection() {
+  return guarded("AI market ideas from news", async () => {
+    const rows = (must(
+      await createAdminClient()
+        .from("market_drafts")
+        .select("*")
+        .eq("status", "pending")
+        .order("created_at", { ascending: false })
+        .limit(40),
+    ) ?? []) as MarketDraft[];
+    return (
+      <section className="space-y-3">
+        <SectionHeading title="AI market ideas from news" count={rows.length} />
+        <NewsPanel drafts={rows} aiConfigured={isAiConfigured} feeds={NEWS_FEEDS.map((feed) => feed.name)} />
       </section>
     );
   });

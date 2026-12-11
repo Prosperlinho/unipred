@@ -5,9 +5,11 @@ import { Container } from "@/components/Container";
 import { SUPPORT_EMAIL } from "@/components/LegalPage";
 import { requireViewer } from "@/lib/auth";
 import { getActiveSchools } from "@/lib/data";
+import { isAiConfigured } from "@/lib/env";
 import { ProposeForm } from "./ProposeForm";
 
 export const metadata: Metadata = { title: "Create a market · UniPred" };
+export const maxDuration = 60;
 
 export default async function ProposePage() {
   const viewer = await requireViewer("/propose");
@@ -46,6 +48,7 @@ export default async function ProposePage() {
         schools={schools}
         defaultSchool={schools.some((sc) => sc.id === viewer.profile.school_id) ? viewer.profile.school_id : (schools[0]?.id ?? "")}
         allowGeneral={viewer.profile.is_admin}
+        aiEnabled={isAiConfigured}
       />
     </Container>
   );

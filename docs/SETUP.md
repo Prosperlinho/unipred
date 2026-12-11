@@ -11,7 +11,8 @@ About 20 minutes. You need a Supabase account and a Paystack account. Both are f
    3. `supabase/migrations/0003_all_universities.sql` (all 330 NUC-approved universities)
    4. `supabase/migrations/0004_templates_autoapprove_referrals.sql` (rule template, auto-approval, naira wording, referrals)
    5. `supabase/migrations/0005_pool_betting.sql` (pool betting: UniPred never risks its own money)
-   6. *(optional)* `supabase/optional_starter_markets.sql`: opens 6 sample markets. Change `v_school` at the top to your launch university first.
+   6. Every later migration in order (`0006` … `0034_ai_market_drafts.sql`), or paste the ones you need. `0034` adds the AI news-draft queue.
+   7. *(optional)* `supabase/optional_starter_markets.sql`: opens 6 sample markets. Change `v_school` at the top to your launch university first.
 3. Open **Authentication → URL Configuration**:
    - **Site URL**: `https://unipred.site`
    - **Redirect URLs**: add only `https://unipred.site/**` and `http://localhost:3000/**`. Don't add wildcard Vercel addresses like `https://unipred-*.vercel.app/**`: anyone can create a Vercel project with that prefix, and it would be allowed to receive login links
@@ -91,6 +92,43 @@ Add a university:
 insert into public.schools (id, name, short_name, state, ownership)
 values ('ksu', 'Kogi State University', 'KSU', 'Kogi', 'State');
 ```
+
+## AI market ideas from news (optional)
+
+UniPred can read Punch and other RSS feeds, ask an AI to draft Yes/No markets, and put the ideas in
+**Admin → AI news** for review. **Nothing is published automatically.** An admin taps **Approve & publish**
+or **Reject** on each draft.
+
+1. Add an AI key to `.env.local` / Vercel (any OpenAI-compatible provider):
+
+   ```bash
+   AI_API_KEY=your-key
+   AI_BASE_URL=https://api.openai.com/v1
+   AI_MODEL=gpt-4o-mini
+   ```
+
+   OpenRouter, Groq and Gemini's compatibility endpoint also work — see `.env.example` for the URLs.
+
+2. Run `supabase/migrations/0034_ai_market_drafts.sql`. It creates `market_drafts` and schedules a
+   daily scan at 06:00 Lagos time via pg_cron (if pg_cron + pg_net are enabled on your project).
+
+3. Open **Admin → AI news → Scan news now**. Drafts appear with the source headline, the proposed
+   question, the YES rule, the confirming source and the AI's confidence. Edit nothing? Approve it, or
+   reject it and scan again later.
+
+The feeds live in `lib/news.ts` (`NEWS_FEEDS`): Punch, Vanguard, The Guardian Nigeria, Premium Times,
+Channels TV, BBC Africa, BBC Sport, Complete Sports and Techpoint Africa. Add or remove entries there.
+
+If pg_cron isn't available, call the endpoint from any scheduler:
+
+```bash
+curl -X POST https://unipred.site/api/news/scan -H "x-cron-secret: YOUR_CRON_SECRET"
+```
+
+Get the secret from Supabase: `select value from public.app_secrets where key = 'cron_secret';`.
+
+Proposers with access also get a **Draft with AI** box on `/propose`: paste a headline or idea and the
+form is filled in for them to check and submit.
 
 ## Before going live with real naira
 

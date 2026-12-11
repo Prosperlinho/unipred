@@ -1,10 +1,12 @@
 "use client";
 
-import { ShieldCheck, Wand2 } from "lucide-react";
+import { Loader2, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
 import { useActionState, useState } from "react";
 import { proposeMarket } from "@/app/actions/market";
+import { draftMarketFields } from "@/app/actions/news";
 import { Field, FormMessage, SubmitButton, inputCls } from "@/components/forms";
 import { SchoolCombobox } from "@/components/SchoolCombobox";
+import { toLocalInputValue } from "@/lib/format";
 import { CATEGORIES, GENERAL_SCHOOL_ID, type Category, type FormState, type School } from "@/lib/types";
 
 const SOURCE_SUGGESTIONS = [
@@ -64,7 +66,17 @@ const TEMPLATES: Array<{ label: string; question: string; criteria: string; sour
   },
 ];
 
-export function ProposeForm({ schools, defaultSchool, allowGeneral = false }: { schools: School[]; defaultSchool: string; allowGeneral?: boolean }) {
+export function ProposeForm({
+  schools,
+  defaultSchool,
+  allowGeneral = false,
+  aiEnabled = false,
+}: {
+  schools: School[];
+  defaultSchool: string;
+  allowGeneral?: boolean;
+  aiEnabled?: boolean;
+}) {
   const [state, action] = useActionState<FormState, FormData>(proposeMarket, {});
   const v = state.values ?? {};
   const [school, setSchool] = useState(v.school_id && v.school_id !== GENERAL_SCHOOL_ID ? v.school_id : defaultSchool);
@@ -74,6 +86,27 @@ export function ProposeForm({ schools, defaultSchool, allowGeneral = false }: { 
   const [closesAt, setClosesAt] = useState(v.closes_at ?? "");
   const [question, setQuestion] = useState(v.question ?? "");
   const [category, setCategory] = useState<string>(v.category ?? CATEGORIES[0]);
+  const [idea, setIdea] = useState("");
+  const [aiPending, setAiPending] = useState(false);
+  const [aiError, setAiError] = useState("");
+
+  const draftWithAi = async () => {
+    if (aiPending) return;
+    if (!idea.trim()) return setAiError("Paste a headline or describe the idea first.");
+    setAiPending(true);
+    setAiError("");
+    const res = await draftMarketFields(idea, category as Category);
+    setAiPending(false);
+    if (!res.ok) return setAiError(res.error);
+    const draft = res.value;
+    setQuestion(draft.question);
+    setCondition(draft.criteria);
+    setSource(draft.source);
+    setCategory(draft.category);
+    setClosesAt(toLocalInputValue(Date.now() + draft.closesInHours * 3_600_000));
+    setIdea("");
+  };
+
   const applyTemplate = (t: (typeof TEMPLATES)[number]) => {
     setQuestion(t.question);
     setCondition(t.criteria);
@@ -100,6 +133,42 @@ export function ProposeForm({ schools, defaultSchool, allowGeneral = false }: { 
       className="space-y-4"
     >
       <input type="hidden" name="tz_offset" defaultValue="0" />
+      {aiEnabled && (
+        <div className="rounded-2xl border border-brand/30 bg-brand/5 p-3">
+          <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-brand">
+            <Sparkles className="size-4" /> Draft with AI
+          </p>
+          <p className="mt-1 text-[11px] text-muted">
+            Paste a Punch headline, a link, or just an idea. The AI fills the fields below — check them before publishing.
+          </p>
+          <div className="mt-2 flex gap-2">
+            <input
+              value={idea}
+              onChange={(e) => setIdea(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void draftWithAi();
+                }
+              }}
+              maxLength={800}
+              placeholder="e.g. Punch: ASUU threatens fresh strike over unpaid allowances"
+              aria-label="Headline or market idea for the AI"
+              className={`${inputCls} min-w-0 flex-1`}
+            />
+            <button
+              type="button"
+              disabled={aiPending}
+              onClick={() => void draftWithAi()}
+              className="flex shrink-0 items-center gap-1.5 rounded-xl bg-brand px-4 py-2.5 text-sm font-bold text-black disabled:opacity-50"
+            >
+              {aiPending ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
+              {aiPending ? "Drafting…" : "Draft"}
+            </button>
+          </div>
+          {aiError && <p className="mt-2 text-xs text-no">{aiError}</p>}
+        </div>
+      )}
       <div>
         <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
           <Wand2 className="size-3.5 text-brand" /> Quick start

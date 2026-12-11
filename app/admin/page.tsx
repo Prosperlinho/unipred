@@ -13,6 +13,7 @@ import {
   BannersSection,
   PartnersSection,
   LiquiditySection,
+  NewsSection,
   RewardsSection,
   PrizePoolSection,
   ProposersSection,
@@ -143,6 +144,7 @@ const TABS = [
   { id: "todo", label: "To do" },
   { id: "overview", label: "Overview" },
   { id: "markets", label: "Markets" },
+  { id: "news", label: "AI news" },
   { id: "money", label: "Money" },
   { id: "sponsors", label: "Sponsors" },
   { id: "rooms", label: "Rooms" },
@@ -153,21 +155,22 @@ type Tab = (typeof TABS)[number]["id"];
 async function waitingCounts() {
   const admin = createAdminClient();
   const head = { count: "exact" as const, head: true };
-  const [p, w, f, c] = await Promise.all([
+  const [p, w, f, c, d] = await Promise.all([
     admin.from("markets").select("id", head).eq("status", "pending"),
     admin.from("withdrawals").select("id", head).in("status", ["pending", "processing"]),
     admin.from("profiles").select("id", head).or("is_banned.eq.true,flagged_reason.not.is.null"),
     admin.from("markets").select("id", head).eq("status", "open").is("room_id", null).lte("closes_at", new Date().toISOString()),
+    admin.from("market_drafts").select("id", head).eq("status", "pending"),
   ]);
-  return { todo: (p.count ?? 0) + (w.count ?? 0) + (f.count ?? 0), markets: c.count ?? 0 };
+  return { todo: (p.count ?? 0) + (w.count ?? 0) + (f.count ?? 0), markets: c.count ?? 0, news: d.count ?? 0 };
 }
 
 export default async function AdminPage(props: PageProps<"/admin">) {
   await requireAdmin();
   const sp = await props.searchParams;
   const tab: Tab = TABS.some((t) => t.id === sp.tab) ? (sp.tab as Tab) : "todo";
-  const counts = await waitingCounts().catch(() => ({ todo: 0, markets: 0 }));
-  const badge: Partial<Record<Tab, number>> = { todo: counts.todo, markets: counts.markets };
+  const counts = await waitingCounts().catch(() => ({ todo: 0, markets: 0, news: 0 }));
+  const badge: Partial<Record<Tab, number>> = { todo: counts.todo, markets: counts.markets, news: counts.news };
 
   return (
     <Container>
@@ -236,6 +239,12 @@ export default async function AdminPage(props: PageProps<"/admin">) {
               <ProposersSection />
             </Suspense>
           </>
+        )}
+
+        {tab === "news" && (
+          <Suspense fallback={<SectionSkeleton title="AI market ideas from news" tall />}>
+            <NewsSection />
+          </Suspense>
         )}
 
         {tab === "money" && (

@@ -205,3 +205,25 @@ export interface SponsorBanner {
   ends_at: string | null;
   created_at: string;
 }
+
+export type DraftStatus = "pending" | "approved" | "rejected";
+
+/** A market idea the AI drafted from a news article. Reviewed by admins before it goes live. */
+export interface MarketDraft {
+  id: string;
+  status: DraftStatus;
+  question: string;
+  category: Category;
+  criteria: string;
+  source: string;
+  school_id: string;
+  closes_at: string;
+  headline: string;
+  article_url: string;
+  feed_name: string;
+  published_at: string | null;
+  ai_model: string | null;
+  confidence: number | null;
+  reasoning: string | null;
+  created_at: string;
+}
