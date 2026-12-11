@@ -1,23 +1,19 @@
 import type { Metadata, Viewport } from "next";
-import localFont from "next/font/local";
+import { Inter, Playfair_Display } from "next/font/google";
 import { AppShell } from "@/components/AppShell";
 import "./globals.css";
 
-// Self-hosted (same Inter / Playfair Display files next/font/google would fetch),
-// so dev and build never need to reach Google Fonts.
-const inter = localFont({
-  src: "./fonts/inter-latin-variable.woff2",
-  weight: "100 900",
+// Self-hosted at build time by next/font: no request to Google, no layout shift.
+const inter = Inter({
+  subsets: ["latin"],
   display: "swap",
   variable: "--font-inter",
 });
 
-const playfair = localFont({
-  src: [
-    { path: "./fonts/playfair-display-latin-variable.woff2", weight: "400 900", style: "normal" },
-    { path: "./fonts/playfair-display-latin-italic-variable.woff2", weight: "400 900", style: "italic" },
-  ],
+const playfair = Playfair_Display({
+  subsets: ["latin"],
   display: "swap",
+  style: ["normal", "italic"],
   variable: "--font-playfair",
 });
 

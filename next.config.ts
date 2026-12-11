@@ -14,10 +14,7 @@ const nextConfig: NextConfig = {
   },
   turbopack: {
     rules: {
-      // Only globals.css needs Tailwind (it is the only stylesheet). Matching
-      // "*.css" instead would also run the loader on Next's internal CSS, such
-      // as the generated Google Fonts stylesheet, which 500s every page in dev.
-      "app/globals.css": {
+      "*.css": {
         loaders: ["@tailwindcss/turbopack"],
         as: "*.css",
       },
