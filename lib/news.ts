@@ -161,6 +161,72 @@ export function newsId(url: string): string {
   return (hash >>> 0).toString(36);
 }
 
+/**
+ * True for a normal public http(s) link. Blocks localhost and private hosts so
+ * a pasted link can't be used to make the server fetch internal addresses.
+ */
+export function isHttpUrl(value: string): boolean {
+  const raw = value.trim();
+  if (!/^https?:\/\/\S+$/i.test(raw)) return false;
+  try {
+    const host = new URL(raw).hostname.toLowerCase();
+    if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false;
+    if (host === "[::1]" || host === "0.0.0.0") return false;
+    if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) return false;
+    if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Read the first matching <meta name/property="…"> content value. */
+function metaContent(html: string, names: string[]): string {
+  for (const name of names) {
+    const tag = new RegExp(`<meta\\b[^>]*(?:name|property)=["']${name}["'][^>]*>`, "i").exec(html)?.[0];
+    if (!tag) continue;
+    const content = /\bcontent=["']([^"']*)["']/i.exec(tag)?.[1];
+    if (content?.trim()) return decodeEntities(content).replace(/\s+/g, " ").trim();
+  }
+  return "";
+}
+
+export interface ArticleContext {
+  url: string;
+  title: string;
+  summary: string;
+}
+
+/**
+ * Fetch a pasted article link and pull out its title/description, so the model
+ * can draft markets without browsing. Returns null when the page can't be read.
+ */
+export async function fetchArticleContext(input: string): Promise<ArticleContext | null> {
+  const url = input.trim();
+  if (!isHttpUrl(url)) return null;
+
+  try {
+    const res = await fetch(url, {
+      headers: {
+        accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+        "user-agent": USER_AGENT,
+      },
+      signal: AbortSignal.timeout(12_000),
+      next: { revalidate: 600 },
+    });
+    if (!res.ok) return null;
+
+    // Metadata lives in the <head>, so there is no need to read the whole page.
+    const html = (await res.text()).slice(0, 250_000);
+    const title = clean(metaContent(html, ["og:title", "twitter:title"]) || tagValue(html, ["title"]));
+    const summary = clean(metaContent(html, ["og:description", "twitter:description", "description"]));
+    if (!title && !summary) return null;
+    return { url, title: title.slice(0, 300), summary: summary.slice(0, MAX_SUMMARY) };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchFeed(feed: NewsFeed, limit: number): Promise<NewsItem[]> {
   const urls = [feed.url, ...(feed.fallbackUrl ? [feed.fallbackUrl] : [])];
   let lastError = "feed unavailable";

@@ -262,3 +262,49 @@ If the idea is too vague or unsuitable, return {"market":null,"reason":"..."}.`;
   if (!fields) throw new Error("The AI's draft did not pass the market rules. Try rephrasing with more detail.");
   return fields;
 }
+
+export interface StoryInput {
+  title: string;
+  summary: string;
+  url?: string;
+}
+
+/**
+ * Turn one news story (headline, article text or a fetched link) into up to
+ * `max` different Yes/No markets. Returns an empty array when nothing is suitable.
+ */
+export async function draftMarketsFromStory(story: StoryInput, max = 3): Promise<AiMarketFields[]> {
+  const title = story.title.replace(/\s+/g, " ").trim().slice(0, 300);
+  const summary = story.summary.replace(/\s+/g, " ").trim().slice(0, 2000);
+  if (title.length < 8 && summary.length < 8) return [];
+
+  const today = new Date().toISOString().slice(0, 10);
+  const system = `${MARKET_RULES}
+
+You will receive ONE news story. Draft up to ${max} DIFFERENT prediction markets from it.
+- Each market must ask about a different outcome (a decision, a date, a number, who acts first). Never reword the same question.
+- Use only facts in the story. If the story fairly supports just one market, return one.
+Return ONLY a JSON object shaped like:
+{"markets":[{"question":"...?","criteria":"...","source":"...","category":"...","closes_in_hours":72,"confidence":0.8,"reasoning":"..."}],"reason":"..."}
+Return at most ${max}. Return {"markets":[]} when the story is unsuitable.`;
+
+  const link = story.url ? `\nArticle link: ${story.url}` : "";
+  const user = `Today is ${today} (Africa/Lagos). Story title: ${title}\nStory details: ${summary || "(none)"}${link}`;
+
+  const json = await callModel(system, user);
+  const rawMarkets = Array.isArray(json.markets) ? json.markets : [];
+
+  const markets: AiMarketFields[] = [];
+  const seen = new Set<string>();
+  for (const entry of rawMarkets) {
+    if (!entry || typeof entry !== "object") continue;
+    const fields = validateFields(entry as Record<string, unknown>, "Politics & News");
+    if (!fields) continue;
+    const key = fields.question.toLowerCase().replace(/[^a-z0-9 ]/g, "");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    markets.push(fields);
+    if (markets.length >= max) break;
+  }
+  return markets;
+}

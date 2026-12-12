@@ -3,7 +3,8 @@
 import { Check, ExternalLink, Loader2, Newspaper, RefreshCw, Sparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { approveDraft, rejectDraft, scanNews } from "@/app/actions/news";
+import { approveDraft, draftStoryMarkets, rejectDraft, scanNews } from "@/app/actions/news";
+import { inputCls } from "@/components/forms";
 import { useUI } from "@/context/UIContext";
 import { formatDate } from "@/lib/format";
 import type { MarketDraft } from "@/lib/types";
@@ -20,13 +21,24 @@ export function NewsPanel({
   const { toast } = useUI();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [drafting, startDrafting] = useTransition();
   const [acting, setActing] = useState<string | null>(null);
+  const [story, setStory] = useState("");
 
   const scan = () =>
     startTransition(async () => {
       const res = await scanNews();
       if (!res.ok) return toast(res.error, "error");
       toast(res.value.message, "success");
+      router.refresh();
+    });
+
+  const draftStory = () =>
+    startDrafting(async () => {
+      const res = await draftStoryMarkets(story);
+      if (!res.ok) return toast(res.error, "error");
+      toast(res.value.message, "success");
+      setStory("");
       router.refresh();
     });
 
@@ -62,6 +74,36 @@ export function NewsPanel({
         </button>
       </div>
 
+      <div className="rounded-2xl border border-line bg-card p-4">
+        <p className="flex items-center gap-1.5 text-sm font-bold text-white">
+          <Sparkles className="size-4 text-brand" /> Draft from one story
+        </p>
+        <p className="mt-1 text-xs text-muted">
+          Paste a headline, a few lines of the story, or an article link. The AI will draft up to 3 Yes/No markets for
+          you to review below.
+        </p>
+        <textarea
+          value={story}
+          onChange={(event) => setStory(event.target.value)}
+          rows={3}
+          maxLength={4000}
+          disabled={drafting || !aiConfigured}
+          placeholder="e.g. NELFUND opens student loan applications for the 2026 session — or https://punchng.com/…"
+          className={`${inputCls} mt-3 resize-y`}
+        />
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-muted">{story.trim().length}/4000</span>
+          <button
+            type="button"
+            disabled={drafting || !aiConfigured || story.trim().length < 8}
+            onClick={draftStory}
+            className="flex shrink-0 items-center gap-1.5 rounded-xl bg-brand px-4 py-2.5 text-sm font-bold text-black transition hover:brightness-110 disabled:opacity-50"
+          >
+            {drafting ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />} Draft 3 markets
+          </button>
+        </div>
+      </div>
+
       {!aiConfigured && (
         <p className="rounded-2xl border border-amber-400/30 bg-amber-400/5 p-3 text-sm text-amber-100">
           AI isn&apos;t configured yet. Add <code className="rounded bg-black/30 px-1">AI_API_KEY</code> (and optionally{" "}
@@ -72,7 +114,7 @@ export function NewsPanel({
 
       {drafts.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-line p-6 text-center text-sm text-muted">
-          No ideas waiting. Scan the news to fill the queue.
+          No ideas waiting. Scan the news or paste a story above to fill the queue.
         </p>
       ) : (
         <ul className="space-y-3">
@@ -90,14 +132,18 @@ export function NewsPanel({
                   <span className="text-muted">· closes {formatDate(draft.closes_at)}</span>
                 </div>
 
-                <a
-                  href={draft.article_url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="block text-sm font-medium text-white/80 hover:text-white hover:underline"
-                >
-                  {draft.headline} <ExternalLink className="inline size-3.5" />
-                </a>
+                {/^https?:\/\//i.test(draft.article_url) ? (
+                  <a
+                    href={draft.article_url}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="block text-sm font-medium text-white/80 hover:text-white hover:underline"
+                  >
+                    {draft.headline} <ExternalLink className="inline size-3.5" />
+                  </a>
+                ) : (
+                  <p className="block text-sm font-medium text-white/80">{draft.headline}</p>
+                )}
 
                 <p className="text-base font-bold text-white">{draft.question}</p>
                 <p className="text-sm text-white/80">

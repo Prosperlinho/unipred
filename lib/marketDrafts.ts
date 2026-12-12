@@ -1,7 +1,7 @@
 import "server-only";
-import { draftMarketsFromNews } from "@/lib/ai";
+import { draftMarketsFromNews, draftMarketsFromStory } from "@/lib/ai";
 import { env, isAiConfigured } from "@/lib/env";
-import { fetchNews, shortlistForPrompt } from "@/lib/news";
+import { fetchArticleContext, fetchNews, isHttpUrl, shortlistForPrompt } from "@/lib/news";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { GENERAL_SCHOOL_ID } from "@/lib/types";
 
@@ -87,4 +87,88 @@ export async function scanNewsIntoDrafts(createdBy: string | null): Promise<Scan
     errors,
     model: env.aiModel,
   };
+}
+
+export interface StoryDraftResult {
+  /** Drafts actually inserted (after duplicate checks). */
+  created: number;
+  /** Markets the model produced before duplicate checks. */
+  found: number;
+  title: string;
+  url: string;
+  model: string;
+}
+
+/**
+ * Turn one pasted headline, story or article link into up to three pending
+ * drafts. A link is fetched first so the model has the real title and summary.
+ * Never publishes anything.
+ */
+export async function draftStoryIntoQueue(input: string, createdBy: string | null): Promise<StoryDraftResult> {
+  if (!isAiConfigured) {
+    throw new Error("AI is not configured. Add AI_API_KEY to the environment first.");
+  }
+
+  const text = input.replace(/\s+/g, " ").trim();
+  if (text.length < 8) throw new Error("Paste a headline, a few lines of the story, or an article link first.");
+  if (/^https?:\/\//i.test(text) && !isHttpUrl(text)) {
+    throw new Error("That link is not a public web address. Paste the article text instead.");
+  }
+
+  const link = isHttpUrl(text) ? text : "";
+  const article = link ? await fetchArticleContext(link) : null;
+  if (link && !article) {
+    throw new Error("That link could not be read (the site may block bots). Paste the headline or a few lines of the story instead.");
+  }
+
+  const title = article?.title || text.slice(0, 240);
+  const summary = article?.summary || (link ? "" : text);
+  const url = article?.url ?? link;
+
+  const markets = await draftMarketsFromStory({ title, summary, url: url || undefined }, 3);
+  if (markets.length === 0) {
+    return { created: 0, found: 0, title, url, model: env.aiModel };
+  }
+
+  const admin = createAdminClient();
+  // Keep re-pasting the same story from filling the queue with copies.
+  const cutoff = new Date(Date.now() - 14 * 86_400_000).toISOString();
+  const { data: existing, error: existingError } = await admin
+    .from("market_drafts")
+    .select("question")
+    .gte("created_at", cutoff)
+    .in("status", ["pending", "approved"])
+    .limit(500);
+  if (existingError) throw new Error(`Could not check the existing queue: ${existingError.message}`);
+
+  const seen = new Set(((existing ?? []) as Array<{ question: string }>).map((row) => row.question.toLowerCase().trim()));
+  const rows = markets.flatMap((market) => {
+    if (seen.has(market.question.toLowerCase().trim())) return [];
+    return [
+      {
+        status: "pending" as const,
+        question: market.question,
+        category: market.category,
+        criteria: market.criteria,
+        source: market.source,
+        school_id: GENERAL_SCHOOL_ID,
+        closes_at: new Date(Date.now() + market.closesInHours * 3_600_000).toISOString(),
+        headline: title,
+        article_url: url,
+        feed_name: "Pasted story",
+        published_at: null,
+        ai_model: env.aiModel,
+        confidence: market.confidence,
+        reasoning: market.reasoning || null,
+        created_by: createdBy,
+      },
+    ];
+  });
+
+  if (rows.length > 0) {
+    const { error: insertError } = await admin.from("market_drafts").insert(rows);
+    if (insertError) throw new Error(`Could not save the drafts: ${insertError.message}`);
+  }
+
+  return { created: rows.length, found: markets.length, title, url, model: env.aiModel };
 }

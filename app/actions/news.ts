@@ -5,7 +5,7 @@ import { after } from "next/server";
 import { draftMarketFromText, type AiMarketFields } from "@/lib/ai";
 import { getViewer } from "@/lib/auth";
 import { friendlyError } from "@/lib/data";
-import { scanNewsIntoDrafts } from "@/lib/marketDrafts";
+import { draftStoryIntoQueue, scanNewsIntoDrafts } from "@/lib/marketDrafts";
 import { dispatchNotifications } from "@/lib/notify";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ActionResult, Category, MarketDraft } from "@/lib/types";
@@ -53,6 +53,44 @@ export async function scanNews(): Promise<ActionResult<{ message: string }>> {
     };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "The news scan failed." };
+  }
+}
+
+/**
+ * Turn one pasted headline, story or article link into up to three drafts in
+ * the review queue. Admin-only; nothing is published.
+ */
+export async function draftStoryMarkets(input: string): Promise<ActionResult<{ message: string }>> {
+  const admin = await assertAdmin();
+  if (typeof admin === "string") return { ok: false, error: admin };
+
+  const text = input.trim();
+  if (text.length < 8) return { ok: false, error: "Paste a headline, a few lines of the story, or an article link first." };
+  if (text.length > 4000) return { ok: false, error: "Keep the story under 4,000 characters." };
+
+  try {
+    const result = await draftStoryIntoQueue(text, admin.id);
+    revalidatePath("/admin");
+    if (result.created === 0) {
+      return {
+        ok: true,
+        value: {
+          message:
+            result.found === 0
+              ? "The AI could not find a fair Yes/No market in that story. Add more detail or try another one."
+              : "Those markets are already in the queue.",
+        },
+      };
+    }
+    const skipped = result.found - result.created;
+    return {
+      ok: true,
+      value: {
+        message: `${result.created} draft${result.created === 1 ? "" : "s"} added to the queue${skipped > 0 ? ` (${skipped} already queued)` : ""}.`,
+      },
+    };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "The AI could not draft markets from that story." };
   }
 }
 
