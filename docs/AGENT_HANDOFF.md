@@ -12,10 +12,11 @@
 ## 0. TL;DR
 
 - **Stack:** Next.js 16.4.6 (App Router, Turbopack), React 19, Tailwind 4 via `@tailwindcss/turbopack`, Supabase, Paystack, Vercel.
-- **Latest commit:** `6806f87` — deployed successfully; working tree clean; `main` in sync with `origin/main`.
+- **Latest commit:** `ef98928` — draft up to 3 markets from one pasted story or link (follow-up docs commit notes the deploy). Working tree clean after docs; `main` in sync with `origin/main`.
 - **Current look is intentional:** `app/layout.tsx` uses `next/font/google` (Inter + Playfair Display) and `next.config.ts` keeps its original Turbopack `*.css` rule. **Do not re-add `app/fonts/` and do not "fix" these two files.**
 - **Local dev caveat:** on this Windows/OneDrive machine `next dev` can fail downloading Google Fonts. A reliable local site is `npx next build` then `npx next start`.
 - **AI drafting is review-first.** Drafts are stored as `pending`; an admin must approve before a market goes live.
+- **Two AI entry points:** the daily news scan, and Admin → AI news → **Draft from one story** (up to 3 drafts from one headline, article text or public link).
 - **Never read, print, or commit `.env.local`.** It contains service-role and payment keys.
 
 ---
@@ -41,12 +42,12 @@ UniPred is a campus prediction-market app (AE-FUNAI first, with general/all-univ
 
 | Item | Value |
 |---|---|
-| Branch / HEAD | `main` @ `6806f87` |
+| Branch / HEAD | `main` @ `ef98928` (plus this docs commit) |
 | Remote | `origin https://github.com/Prosperlinho/unipred.git` |
 | Working tree | clean, in sync with `origin/main` |
-| Vercel | deployment for `6806f87` reported **success — Deployment has completed** |
+| Vercel | deployment for `ef98928` reported **success — Deployment has completed** |
 | Live probes | `/` 200, `/login` 200, `/admin` → login |
-| Local server | running on `http://localhost:3000` via `npx next start` |
+| Local server | running on `http://localhost:3000` via `npx next start` (restarted on the `ef98928` build) |
 | Latest migration | `0034_ai_market_drafts.sql` (applied to the Supabase project used by `.env.local`; `market_drafts` exists) |
 | AI provider | Gemini OpenAI-compatible endpoint, model `gemini-3.8-flash` |
 
@@ -82,6 +83,17 @@ Work on AI news drafting began after `f91afec`. Commits, oldest first:
 - Gemini returned `503 UNAVAILABLE` ("experiencing high demand"), which aborted a whole scan.
 - `lib/ai.ts` now retries `408/425/429/500/502/503/504` up to **3 attempts** with short exponential backoff + jitter, honours `Retry-After` (capped at 8s), retries a network error once, does not repeat a 40s timeout, and shows a friendly "provider is busy" message for 429/503.
 - Verification: `tsc --noEmit` and ESLint clean; Vercel deploy success; live pages 200.
+
+### `ef98928` — Draft up to three markets from one pasted story or link
+
+- Admin → AI news now has a **"Draft from one story"** box under the radar. Paste a headline, a few lines of article text, or a public `http(s)` link.
+- For a link, `fetchArticleContext()` reads the page's `<title>` / `og:title` and description server-side (12s timeout, 10-minute cache) so the model has real facts without browsing. Unreadable links return a friendly error asking for the text instead.
+- `draftMarketsFromStory()` asks for up to **3 different** Yes/No outcomes from the one story, reuses `validateFields()` and drops duplicate questions.
+- `draftStoryIntoQueue()` inserts them as `pending` rows with `school_id='all'`, `feed_name='Pasted story'`, and `article_url` set to the link or `''`. It skips questions already in the last 14 days of the queue.
+- The review card only renders a source link when `article_url` is a real `http(s)` URL.
+- Security: pasted URLs are limited to public hosts (localhost/private ranges blocked) and the action is admin-only.
+- No migration needed; `market_drafts` already supports this.
+- Verification: `tsc --noEmit`, ESLint and `next build` clean; local routes probed (200/307/403 as expected).
 
 ### Earlier platform history (verbatim commit subjects)
 
@@ -153,6 +165,36 @@ Admin clicks "Scan news now"        Daily pg_cron (06:00 Lagos)
 
 **Nothing is published without an admin click.** The cron only fills the queue.
 
+### 4.1b Draft from one story (pasted headline or link)
+
+This is the second entry point, in the same **Admin → AI news** tab:
+
+```
+Admin pastes a headline, article text, or public link
+                    ▼
+  isHttpUrl() — normal links only; localhost/private hosts rejected
+                    ▼
+  Link? → fetchArticleContext() reads <title>/og:title + description (12s, 10-min cache)
+          If the page can't be read: friendly error asking for the text
+                    ▼
+  draftMarketsFromStory() — one chat call, up to 3 DIFFERENT Yes/No outcomes
+                    ▼
+  validateFields() — same hard rules as the news scan; duplicate questions dropped
+                    ▼
+  dedupe against pending/approved market_drafts from the last 14 days
+                    ▼
+  insert rows into market_drafts:
+    status='pending', school_id='all', feed_name='Pasted story',
+    headline=title or pasted text, article_url=link or ''
+                    ▼
+  Same review queue below: Approve & publish / Reject
+```
+
+- Entered through the admin-only `draftStoryMarkets()` server action.
+- Text input has no link, so `article_url` is `''` and the review card shows the headline as plain text.
+- The model may return 1–3 markets; it is told not to reword the same question and to return none when the story is unsuitable.
+- Re-pasting the same story only adds markets that are not already queued.
+
 ### 4.2 News sources
 
 Defined in `NEWS_FEEDS` in `lib/news.ts`. Add/remove entries there; no other code change is needed.
@@ -181,12 +223,12 @@ The parser is dependency-free: handles RSS `<item>` and Atom `<entry>`, entities
 
 | File | Responsibility |
 |---|---|
-| `lib/news.ts` | Feed list, RSS/Atom parsing, fetch/caching, marketability filter, shortlist |
-| `lib/ai.ts` | Prompt rules, OpenAI-compatible call, retries, JSON extraction, field validation |
-| `lib/marketDrafts.ts` | Orchestrates fetch → shortlist → AI → insert; returns `ScanResult` |
-| `app/actions/news.ts` | Server actions: `scanNews`, `approveDraft`, `rejectDraft`, `draftMarketFields` |
+| `lib/news.ts` | Feed list, RSS/Atom parsing, fetch/caching, marketability filter, shortlist; `fetchArticleContext()` + `isHttpUrl()` for pasted links |
+| `lib/ai.ts` | Prompt rules, OpenAI-compatible call, retries, JSON extraction, field validation; `draftMarketsFromStory()` for one story |
+| `lib/marketDrafts.ts` | Orchestrates fetch → shortlist → AI → insert (`ScanResult`); `draftStoryIntoQueue()` for one pasted story |
+| `app/actions/news.ts` | Server actions: `scanNews`, `draftStoryMarkets`, `approveDraft`, `rejectDraft`, `draftMarketFields` |
 | `app/api/news/scan/route.ts` | Cron endpoint; `maxDuration = 60`; timing-safe secret check |
-| `app/admin/NewsPanel.tsx` | Client review queue: scan button, approve/reject, source link, confidence |
+| `app/admin/NewsPanel.tsx` | Client review queue: scan button, "Draft from one story" box, approve/reject, source link, confidence |
 | `app/admin/sections.tsx` | `NewsSection` server wrapper (fetch drafts + feeds + config) |
 | `app/admin/page.tsx` | "AI news" tab and pending badge |
 | `app/propose/ProposeForm.tsx` | "Draft with AI" box; fills fields for the proposer to review and submit |
@@ -244,11 +286,12 @@ Migration `0034` creates `public.news_tick()` and, when available, `pg_cron` + `
 1. Admin signs in.
 2. Open **Admin → AI news** (`/admin?tab=news`).
 3. "Scan news now" should add drafts (or say none were good enough).
-4. Review a draft, then **Approve & publish** or **Reject**.
-5. Approved markets appear on `/markets` (General / all universities).
-6. Unsigned `POST /api/news/scan` must return 403.
+4. **Draft from one story**: paste a headline, a few lines of text, or a link. It should add up to 3 drafts with feed name "Pasted story". A text-only story has no clickable source link.
+5. Review a draft, then **Approve & publish** or **Reject**.
+6. Approved markets appear on `/markets` (General / all universities).
+7. Unsigned `POST /api/news/scan` must return 403.
 
-Local scans need a non-empty `AI_API_KEY` in `.env.local` and a restart.
+Local scans and story drafting need a non-empty `AI_API_KEY` in `.env.local` and a restart.
 
 ---
 
@@ -258,7 +301,7 @@ Local scans need a non-empty `AI_API_KEY` in `.env.local` and a restart.
 
 - The shell tool runs **PowerShell**; the profile can hang on startup. Prefix commands with `cmd /c` to bypass it.
 - Nested quotes break easily (`cmd /c "curl ... \"...\""`). For anything non-trivial, write a `.cmd` or `.cjs` file under `C:\Users\prosp\AppData\Local\Temp\opencode` and run it with `cmd /c`.
-- `%` in `curl -w` formats is painful through PowerShell. Put the command in a `.cmd`.
+- `%` in `curl -w` formats is painful through PowerShell. Worse, `%{http_code}` inside a `.cmd` gets mangled by `cmd` variable expansion ("no URL specified"). Use a small Node `fetch` script in `C:\Users\prosp\AppData\Local\Temp\opencode` for multi-route probes (see §6).
 - Avoid inline JS with `>`/regex on the command line; the shell scanner may reject it as a redirect. Write a script file instead.
 - Commit messages with spaces/semicolons: use `git commit -F <file>` instead of `-m "..."`.
 
@@ -340,19 +383,32 @@ Probe pages (run `curl.exe` directly, without wrapping it in `cmd /c`):
 curl.exe -s -o NUL -w "%{http_code}" --max-time 60 http://127.0.0.1:3000/login
 ```
 
-For several routes, put them in a `.cmd` file and run it:
+For several routes, write a small Node script. Do **not** use `%{http_code}` inside a `.cmd` file — `cmd` expands it and curl says "no URL specified":
 
-```bat
-@echo off
-curl.exe -s -o NUL -w "login %{http_code}\n" --max-time 60 http://127.0.0.1:3000/login
-curl.exe -s -o NUL -w "markets %{http_code}\n" --max-time 60 http://127.0.0.1:3000/markets
+```js
+// C:\Users\prosp\AppData\Local\Temp\opencode\probe.cjs
+const checks = [
+  ["/", "GET", 200],
+  ["/login", "GET", 200],
+  ["/markets", "GET", 200],
+  ["/admin", "GET", 307],
+  ["/propose", "GET", 307],
+  ["/api/news/scan", "POST", 403],
+];
+(async () => {
+  for (const [path, method, expect] of checks) {
+    const res = await fetch(`http://127.0.0.1:3000${path}`, { method, redirect: "manual" });
+    const location = res.headers.get("location");
+    console.log(`${method} ${path} -> ${res.status}${location ? ` (-> ${location})` : ""}${res.status === expect ? "" : ` expected ${expect}`}`);
+  }
+})();
 ```
 
 ```bat
-cmd /c C:\Users\prosp\AppData\Local\Temp\opencode\probe.cmd
+cmd /c "node C:\Users\prosp\AppData\Local\Temp\opencode\probe.cjs"
 ```
 
-For multi-route probes, write a `.cmd` file. Expected when signed out:
+Expected when signed out:
 
 | Route | Expected |
 |---|---|
@@ -417,6 +473,8 @@ Rollback: prefer `git revert <sha>` + push (keeps history clear). Do not force-p
 | Cron route returns 403 | `x-cron-secret` mismatch/empty | Ensure `app_secrets.cron_secret` exists and matches; check `settings.site_url` |
 | Cron route returns 503 | `AI_API_KEY` missing in that environment | Configure the key and redeploy |
 | Scan says no ideas | Feeds returned only stale/unmarketable items, or all were already queued | Try later; check `ScanResult.errors`; add feeds in `NEWS_FEEDS` |
+| "That link could not be read" in the story box | The site blocked the bot or returned a non-HTML response | Paste the headline or article text instead; some publishers block server fetches |
+| Story box says no market was found | Story is opinion/unsuitable or the model was too strict | Add a few lines of concrete facts and retry; check `AI_MODEL` / provider status |
 | `git push` fails with connection/RPC error | Flaky network | Retry the same command |
 | `TypeError: fetch failed` during revalidation | Supabase/network hiccup | Usually transient; retry the request |
 | Port 3000 already in use | Old dev/start process | `netstat` + `taskkill`, or use another port with `--port` |
@@ -428,14 +486,15 @@ Rollback: prefer `git revert <sha>` + push (keeps history clear). Do not force-p
 
 1. **Typography/config stay as-is.** `app/layout.tsx` uses `next/font/google`; `next.config.ts` keeps `turbopack.rules["*.css"]`, `allowedDevOrigins`, `outputFileTracingIncludes` for card fonts, and the 4 MB server-action limit. No `app/fonts/` directory.
 2. **Secrets stay secret.** Never read/print `.env.local`, never commit it, never put keys in code or docs. `.env.example` holds placeholders only.
-3. **Review-first AI.** Scanning must only insert `pending` drafts. Never auto-publish AI ideas. `school_id` for AI drafts is `'all'`.
+3. **Review-first AI.** Scanning and one-story drafting must only insert `pending` drafts. Never auto-publish AI ideas. `school_id` for AI drafts is `'all'`.
 4. **Cron is authenticated.** Keep the timing-safe `x-cron-secret` check; never weaken it to a query param or remove it.
 5. **Service-role client is server-only.** Never import `lib/supabase/admin` into a client component.
-6. **Keep public routes/labels stable.** Users know Admin → AI news, "Scan news now", "Approve & publish", "Reject", the General tab, etc. Renaming is a product decision.
-7. **Migrations are append-only.** Add `0035_...sql`; do not edit an applied migration.
-8. **Do not remove the Next.js block in `AGENTS.md`.** `next dev` re-adds it; committing it keeps the tree clean.
-9. **Verify runtime, not just types.** Build + route probes before pushing.
-10. **Retry flaky network operations** instead of assuming failure; GitHub and the live site are intermittent from this machine.
+6. **Keep public routes/labels stable.** Users know Admin → AI news, "Scan news now", "Draft from one story", "Approve & publish", "Reject", the General tab, etc. Renaming is a product decision.
+7. **Pasted links are untrusted.** Keep `isHttpUrl()` blocking localhost/private hosts, keep a fetch timeout, and never render `article_url` as a link unless it is a real `http(s)` URL.
+8. **Migrations are append-only.** Add `0035_...sql`; do not edit an applied migration.
+9. **Do not remove the Next.js block in `AGENTS.md`.** `next dev` re-adds it; committing it keeps the tree clean.
+10. **Verify runtime, not just types.** Build + route probes before pushing.
+11. **Retry flaky network operations** instead of assuming failure; GitHub and the live site are intermittent from this machine.
 
 When adding a news source: edit `NEWS_FEEDS` only, keep a fallback when the publisher blocks RSS, and prefer feeds with real article URLs. When changing AI provider: keep the OpenAI-compatible `/chat/completions` shape and update `.env.example` with placeholders, not keys.
 
@@ -443,7 +502,8 @@ When adding a news source: edit `NEWS_FEEDS` only, keep a fallback when the publ
 
 ## 11. Open items / possible next steps
 
-- Fill `AI_API_KEY` in `.env.local` (the key name exists; confirm it is non-empty) if you want to test scans locally; restart the server afterwards.
+- Fill `AI_API_KEY` in `.env.local` (the key name exists; confirm it is non-empty) if you want to test scans or the one-story box locally; restart the server afterwards.
+- Test **Draft from one story** on the deployed site with an admin account: paste a Punch link and a plain headline, confirm up to 3 pending drafts appear and approve/reject works.
 - Confirm Vercel has `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL=gemini-3.8-flash`; redeploy after any change.
 - If 503s persist, add an `AI_FALLBACK_MODEL` or switch to a less-loaded Gemini flash model.
 - `pg_cron`/`pg_net` are optional; if unavailable on the Supabase plan, use an external scheduler for `/api/news/scan`.
@@ -455,17 +515,17 @@ When adding a news source: edit `NEWS_FEEDS` only, keep a fallback when the publ
 ## 12. File map (AI feature)
 
 ```
-app/actions/news.ts                    server actions (scan/approve/reject/draft)
-app/admin/NewsPanel.tsx                review queue UI
+app/actions/news.ts                    server actions (scan/one-story/approve/reject/draft)
+app/admin/NewsPanel.tsx                review queue UI + "Draft from one story" box
 app/admin/sections.tsx                 NewsSection loader
 app/admin/page.tsx                     AI news tab + badge
 app/api/news/scan/route.ts             cron endpoint (secret + maxDuration)
 app/propose/ProposeForm.tsx            "Draft with AI" box
 app/propose/page.tsx                   passes AI availability to the form
-lib/ai.ts                              prompt, provider call, retries, validation
+lib/ai.ts                              prompt, provider call, retries, validation, story markets
 lib/env.ts                             AI env + isAiConfigured
-lib/marketDrafts.ts                    scan pipeline + inserts
-lib/news.ts                            feeds, parser, filters, shortlist
+lib/marketDrafts.ts                    scan pipeline + one-story inserts
+lib/news.ts                            feeds, parser, filters, shortlist, article metadata
 lib/types.ts                           MarketDraft and shared types
 supabase/migrations/0034_ai_market_drafts.sql
 docs/SETUP.md                          setup guide (AI section)
