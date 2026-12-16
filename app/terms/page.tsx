@@ -32,9 +32,9 @@ export default async function TermsPage() {
       <Clause n={1} title="What UniPred is">
         <p>
           UniPred is a prediction platform where members back YES or NO on the outcome of events, mostly about university
-          life in Nigeria. Trades are settled through pool trading: stakes go into a pot for each side and winners share the
-          losing side&apos;s pot, as described in the House Rules. UniPred is not a party to any trade and does not trade
-          against members.
+          life in Nigeria. New markets use live prices: members buy YES or NO shares at the current price and each winning
+          share pays ₦100. Older pot markets use pool trading: stakes go into a pot for each side and winners share the
+          losing side&apos;s pot, as described in the House Rules.
         </p>
         <p>
           While UniPred runs in test mode, payments use test cards and no real money moves. Before real-money operation,
@@ -89,15 +89,19 @@ export default async function TermsPage() {
       <Clause n={5} title="Trades, results and fees">
         <ul className="list-disc space-y-1 pl-5">
           <li>
-            Once confirmed, a trade can&apos;t be changed. Before trading closes you may cash out part or all of it and receive
-            the amount taken out minus a {exitFee}% exit fee; after closing, trades can&apos;t be cashed out.
+            Once confirmed, a trade can&apos;t be changed. Cash-out opens halfway to closing: on live-price markets you
+            sell part or all of your shares at the live price, which can mean a profit or a loss; on pot markets you
+            receive the amount taken out minus a {exitFee}% exit fee. After closing, trades can&apos;t be cashed out.
           </li>
-          <li>Payout figures shown before you trade are estimates; the final amount depends on all trades placed before closing.</li>
+          <li>Prices and payout figures shown before you trade can move as others trade before closing.</li>
           <li>
             Results are decided by UniPred admins using the official source named on each market. Our decision is final,
             except where we made a clear error, which we will correct.
           </li>
-          <li>UniPred&apos;s fee is {fee}% of the winnings paid from the losing pot. Fees may change for future markets.</li>
+          <li>
+            On pot markets, UniPred&apos;s fee is {fee}% of the winnings paid from the losing pot. Fees may change for
+            future markets.
+          </li>
           <li>Markets may be cancelled with all stakes refunded in the situations described in the House Rules.</li>
         </ul>
       </Clause>

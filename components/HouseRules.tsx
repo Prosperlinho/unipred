@@ -16,26 +16,29 @@ export function HouseRules({ feePct, exitFeePct, referralPct, compact = false }:
       title: "How trading works",
       items: [
         <>
-          UniPred uses <b>pool trading</b>. Every trade on a market goes into its YES pot or NO pot. UniPred never trades
-          against you.
+          <b>New markets</b> use live prices: your money buys YES or NO shares at the current price, odds move with every
+          trade, and each winning share pays <b>₦100</b>.
         </>,
         <>
-          When the result is confirmed, everyone who backed the winning side gets <b>their stake back plus a share of the
-          losing pot</b>, in proportion to how much they traded.
+          <b>Older pot markets</b> use pool trading: every trade goes into its YES pot or NO pot, and when the result is
+          confirmed, everyone who backed the winning side gets <b>their stake back plus a share of the losing pot</b>, in
+          proportion to how much they traded.
         </>,
         <>
-          UniPred keeps <b>{feePct}% of those winnings</b> as its fee. You never get back less than your stake if you win.
+          On pot markets, UniPred keeps <b>{feePct}% of the winnings</b> as its fee. You never get back less than your
+          stake if you win a pot market.
         </>,
         <>
-          The payout shown before you trade is an <b>estimate</b>. It changes as other people trade, until trading closes.
+          Prices and payout estimates can move as other people trade, until trading closes.
         </>,
         <>
-          You can <b>cash out</b> part or all of a trade any time before trading closes. You get back the amount you take
-          out minus a <b>{exitFeePct}% exit fee</b>, so cashing out early always returns less than you put in.
+          <b>Cash-out opens halfway to closing.</b> On new markets you sell part or all of your shares at the live price,
+          so cashing out can return a profit or a loss. On pot markets you get back the amount you take out minus a{" "}
+          <b>{exitFeePct}% exit fee</b>.
         </>,
         <>
-          If nobody traded on the losing side, winners get their stake back. If nobody backed the winning side, everyone is
-          refunded.
+          On pot markets, if nobody traded on the losing side, winners get their stake back. If nobody backed the winning
+          side, everyone is refunded.
         </>,
       ],
     },

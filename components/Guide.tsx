@@ -104,9 +104,9 @@ function topics(g: GuideInfo): Topic[] {
             they put in.
           </p>
           <p className="mt-2">
-            UniPred keeps <b>{g.feePct}% of the winnings</b> (never your stake). The payout you see before trading is an
-            estimate that moves as others trade. The % on each market is the share of money on YES. Minimum trade is{" "}
-            <b>{g.minBet}</b>.
+            On pot markets, UniPred keeps <b>{g.feePct}% of the winnings</b> (never your stake), and the % on the market
+            is the share of money on YES. On new markets, the % is the live implied chance of YES. Either way, the payout
+            you see before trading can move as others trade. Minimum trade is <b>{g.minBet}</b>.
           </p>
         </>
       ),
@@ -120,9 +120,10 @@ function topics(g: GuideInfo): Topic[] {
       keywords: "cash out sell exit early take back money",
       body: (
         <p>
-          Changed your mind? Before trading closes, open the market, tap <b>Cash out</b> and take back part or all of your
-          trade. You get the amount minus a <b>{g.exitFeePct}% exit fee</b>. After closing time, trades stay in until the
-          result.
+          Changed your mind? Cash-out opens once a market is <b>halfway to closing</b>. Open the market, tap{" "}
+          <b>Cash out</b> and take back part or all of your trade. On new markets you sell at the live price, so it can
+          be a profit or a loss. On older pot markets you get the amount minus a <b>{g.exitFeePct}% exit fee</b>. After
+          closing time, trades stay in until the result.
         </p>
       ),
     },
