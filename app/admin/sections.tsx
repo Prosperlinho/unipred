@@ -40,7 +40,7 @@ export function SectionSkeleton({ title, tall = false }: { title: string; tall?:
   );
 }
 
-function SectionError({ title }: { title: string }) {
+function SectionError({ title, reason }: { title: string; reason?: string }) {
   return (
     <section className="space-y-3">
       <SectionHeading title={title} />
@@ -60,7 +60,7 @@ async function guarded(title: string, load: () => Promise<ReactNode>, timeoutMs 
     ]);
   } catch (e) {
     console.error(`[admin] ${title} failed:`, e instanceof Error ? e.message : e);
-    return <SectionError title={title} />;
+    return <SectionError title={title} reason={e instanceof Error ? e.message.slice(0, 160) : undefined} />;
   }
 }
 
