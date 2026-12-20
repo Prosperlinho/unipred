@@ -317,14 +317,95 @@ export function shortlistForPrompt(items: NewsItem[], max = 26, perFeed = 5): Ne
   return picked;
 }
 
-/** Research current news for a free-text topic via Google News RSS (Nigeria edition). */
+const TOPIC_FILLER =
+  /\b(draft|market|markets|from|current|recent|latest|news|about|please|today|the|a|an|me|give|make|create)\b/gi;
+
+/** "current NELFUND news and university news" -> ["NELFUND", "university"]. */
+function topicQueries(topic: string): string[] {
+  const parts = topic
+    .split(/\band\b|&|,/i)
+    .map((part) => part.replace(TOPIC_FILLER, " ").replace(/\s+/g, " ").trim().slice(0, 80))
+    .filter((part) => part.length >= 3);
+  return parts.length ? [...new Set(parts)].slice(0, 3) : [topic.trim().slice(0, 80)];
+}
+
+/** Bing wraps article links in an apiclick redirect; keep the real article URL. */
+function unwrapBingUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const real = parsed.searchParams.get("url");
+    return real && isHttpUrl(real) ? real : url;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * Research current news for a free-text topic.
+ *
+ * Google News RSS answers automated requests with 503, so Bing News RSS is
+ * the primary source (verified returning current Nigerian stories), Google
+ * is tried next, and the configured publisher feeds filtered by keyword are
+ * the last resort. A topic like "NELFUND and university" is searched as two
+ * queries so one phrase doesn't have to match every word.
+ */
 export async function researchTopic(topic: string, limit = 14): Promise<NewsItem[]> {
-  const q = encodeURIComponent(topic.slice(0, 120));
-  const feed: NewsFeed = {
-    id: "research",
-    name: "Google News",
-    url: `https://news.google.com/rss/search?q=${q}+when%3A7d&hl=en-NG&gl=NG&ceid=NG%3Aen`,
-    category: "Politics & News",
-  };
-  return fetchFeed(feed, limit);
+  const queries = topicQueries(topic);
+  const found: NewsItem[] = [];
+
+  for (const query of queries) {
+    const q = encodeURIComponent(query);
+    const sources: NewsFeed[] = [
+      {
+        id: "research",
+        name: "Bing News",
+        url: `https://www.bing.com/news/search?q=${q}&format=rss&setlang=en&cc=ng`,
+        category: "Politics & News",
+      },
+      {
+        id: "research",
+        name: "Google News",
+        url: `https://news.google.com/rss/search?q=${q}+when%3A14d&hl=en-NG&gl=NG&ceid=NG%3Aen`,
+        category: "Politics & News",
+      },
+    ];
+    for (const source of sources) {
+      try {
+        const items = await fetchFeed(source, limit);
+        if (items.length) {
+          found.push(...items.map((item) => ({ ...item, url: unwrapBingUrl(item.url) })));
+          break;
+        }
+      } catch {
+        // Try the next source; the publisher-feed fallback below is last.
+      }
+    }
+  }
+
+  if (!found.length) {
+    const words = queries
+      .join(" ")
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((word) => word.length >= 4);
+    const { items } = await fetchNews(20);
+    found.push(
+      ...items.filter((item) =>
+        words.some((word) => `${item.title} ${item.summary}`.toLowerCase().includes(word)),
+      ),
+    );
+  }
+
+  const cutoff = Date.now() - 21 * 86_400_000;
+  const seen = new Set<string>();
+  return found
+    .filter((item) => !item.publishedAt || item.publishedAt >= cutoff)
+    .sort((a, b) => (b.publishedAt ?? 0) - (a.publishedAt ?? 0))
+    .filter((item) => {
+      const key = item.url || item.title.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, limit);
 }
