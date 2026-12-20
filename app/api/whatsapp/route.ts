@@ -1,31 +1,67 @@
+import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-/** WhatsApp group bot endpoint. Auth: x-bot-secret header = WHATSAPP_BOT_SECRET. */
+/**
+ * WhatsApp group bot endpoint. Auth: x-bot-secret header = WHATSAPP_BOT_SECRET.
+ * Linking requires a one-time code the member generates in Settings while
+ * logged in — a username alone must never link a number to an account,
+ * or anyone in the group could trade with someone else's balance.
+ */
 export async function POST(req: Request) {
   if (!process.env.WHATSAPP_BOT_SECRET || req.headers.get("x-bot-secret") !== process.env.WHATSAPP_BOT_SECRET)
     return Response.json({ error: "unauthorized" }, { status: 401 });
-  const { phone, text } = await req.json().catch(() => ({}));
+  const { phone, text, message_id } = await req.json().catch(() => ({}));
   const cleanPhone = String(phone ?? "").replace(/\D/g, "");
   const msg = String(text ?? "").trim();
   const admin = createAdminClient();
   const reply = (t: string) => Response.json({ reply: t });
+
+  if (!cleanPhone || !msg) return reply("Send 'markets' to see open markets.");
+
+  // Redelivered WhatsApp messages must never act twice.
+  if (message_id) {
+    const { error } = await admin
+      .from("whatsapp_processed_messages")
+      .insert({ message_id: String(message_id).slice(0, 200) });
+    if (error) return Response.json({ reply: null });
+  }
 
   const { data: markets } = await admin.from("markets").select("id,question,stake_yes_kobo,stake_no_kobo,closes_at")
     .eq("status", "open").gt("closes_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(8);
   const list = markets ?? [];
 
   if (/^(markets|list|help)$/i.test(msg))
-    return reply(list.length ? list.map((m, i) => `${i + 1}. ${m.question}`).join("\n") + "\n\nTrade: YES 500 on 1  ·  Balance: balance" : "No open markets right now.");
+    return reply(list.length
+      ? list.map((m, i) => {
+          const total = Number(m.stake_yes_kobo) + Number(m.stake_no_kobo);
+          const yesPct = total > 0 ? Math.round((Number(m.stake_yes_kobo) / total) * 100) : 50;
+          return `${i + 1}. ${m.question} (YES ${yesPct}%)`;
+        }).join("\n") + "\n\nTrade: YES 500 on 1  ·  Balance: balance"
+      : "No open markets right now.");
 
-  const linkCmd = msg.match(/^link\s+@?([a-z0-9_.-]+)$/i);
+  const linkCmd = msg.match(/^link\s+(\d{6})$/i);
   if (linkCmd) {
-    const { data: prof } = await admin.from("profiles").select("id,username").ilike("username", linkCmd[1]).maybeSingle();
-    if (!prof) return reply(`No UniPred user @${linkCmd[1]}. Check the username and try again.`);
-    await admin.from("whatsapp_links").upsert({ phone: cleanPhone, user_id: prof.id });
-    return reply(`✅ Linked to @${prof.username}. Send 'markets' or trade: YES 500 on 1`);
+    const codeHash = createHash("sha256").update(linkCmd[1]).digest("hex");
+    const { data: code } = await admin
+      .from("whatsapp_link_codes")
+      .select("user_id, expires_at, used_at")
+      .eq("code_hash", codeHash)
+      .maybeSingle();
+    if (!code || code.used_at || new Date(code.expires_at).getTime() < Date.now())
+      return reply("That code is wrong or expired. Get a fresh one: unipred.site → Settings → WhatsApp trading.");
+    await admin.from("whatsapp_link_codes").update({ used_at: new Date().toISOString() }).eq("code_hash", codeHash);
+    // One number per account: relinking replaces the old number.
+    await admin.from("whatsapp_links").delete().eq("user_id", code.user_id).neq("phone", cleanPhone);
+    const { error } = await admin.from("whatsapp_links").upsert({ phone: cleanPhone, user_id: code.user_id });
+    if (error) return reply("Linking failed. Get a fresh code in Settings and try again.");
+    const { data: prof } = await admin.from("profiles").select("username").eq("id", code.user_id).maybeSingle();
+    return reply(`✅ Linked to @${prof?.username ?? "your account"}. Send 'markets' or trade: YES 500 on 1`);
   }
+  if (/^link\b/i.test(msg))
+    return reply("To link: open unipred.site → Settings → WhatsApp trading, get your 6-digit code, then DM this bot: link 123456");
+
   const { data: link } = await admin.from("whatsapp_links").select("user_id").eq("phone", cleanPhone).maybeSingle();
-  if (!link) return reply("Link your UniPred account first: open unipred.site, log in, then DM this bot: link <your username>");
+  if (!link) return reply("Link your UniPred account first: unipred.site → Settings → WhatsApp trading, get your code, then DM this bot: link <code>");
 
   if (/^balance$/i.test(msg)) {
     const [{ data: p }, { data: w }] = await Promise.all([

@@ -2,7 +2,7 @@
 
 import { AlertTriangle, BadgeCheck, Loader2, Lock } from "lucide-react";
 import { useActionState, useState, useTransition } from "react";
-import { resolveBankAccount, savePayoutAccount, setFullName, setLeaderboardHidden, updateProfile, type ResolvedAccount } from "@/app/actions/settings";
+import { createWhatsAppLinkCode, resolveBankAccount, savePayoutAccount, setFullName, setLeaderboardHidden, updateProfile, type ResolvedAccount } from "@/app/actions/settings";
 import { Field, FormMessage, SubmitButton, inputCls } from "@/components/forms";
 import { SchoolCombobox } from "@/components/SchoolCombobox";
 import { useUI } from "@/context/UIContext";
@@ -228,5 +228,53 @@ export function LeaderboardToggle({ hidden }: { hidden: boolean }) {
         }}
       />
     </label>
+  );
+}
+
+/** Link a WhatsApp number so the group bot can trade for this account. */
+export function WhatsAppLinkForm({ linkedPhone }: { linkedPhone: string | null }) {
+  const [code, setCode] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const getCode = () => {
+    setError(null);
+    startTransition(async () => {
+      const res = await createWhatsAppLinkCode();
+      if (!res.ok) return setError(res.error);
+      setCode(res.value);
+    });
+  };
+
+  return (
+    <div className="space-y-3">
+      {linkedPhone && (
+        <div className="flex items-center gap-2 rounded-xl bg-yes/10 px-3 py-2 text-sm text-yes">
+          <BadgeCheck className="size-4 shrink-0" />
+          <span>Linked number ending ••{linkedPhone.slice(-4)}</span>
+        </div>
+      )}
+      <p className="text-sm text-muted">
+        Trade from the WhatsApp group: get a code, then DM the UniPred bot{" "}
+        <span className="font-semibold text-white">link &lt;code&gt;</span>. The code lasts 15 minutes and works once.
+        Never share it — whoever uses it can trade with your balance.
+      </p>
+      {code && (
+        <div className="rounded-xl border border-line bg-bg px-3 py-3 text-center">
+          <span className="text-2xl font-extrabold tracking-[0.3em] text-white tabular-nums">{code}</span>
+          <p className="mt-1 text-[11px] text-muted">DM the bot: link {code}</p>
+        </div>
+      )}
+      {error && <FormMessage error={error} />}
+      <button
+        type="button"
+        disabled={pending}
+        onClick={getCode}
+        className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-3 font-bold text-black transition hover:brightness-110 disabled:cursor-not-allowed disabled:bg-card-2 disabled:text-muted"
+      >
+        {pending && <Loader2 className="size-4 animate-spin" />}
+        {code ? "Get a new code" : "Get my link code"}
+      </button>
+    </div>
   );
 }

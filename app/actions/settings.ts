@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash, randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { getViewer } from "@/lib/auth";
 import { friendlyError, getSettings } from "@/lib/data";
@@ -182,4 +183,25 @@ export async function setInterests(interests: string[]): Promise<ActionResult> {
   if (error) return { ok: false, error: friendlyError(error.message) };
   revalidatePath("/", "layout");
   return { ok: true, value: undefined };
+}
+
+/**
+ * One-time 6-digit code to link a WhatsApp number to this account.
+ * Only the logged-in member can mint one, so nobody can link their
+ * number to someone else's account by knowing their username.
+ */
+export async function createWhatsAppLinkCode(): Promise<ActionResult<string>> {
+  const viewer = await getViewer();
+  if (!viewer) return { ok: false, error: "Please log in." };
+  if (viewer.profile.is_banned) return { ok: false, error: "Your account is suspended. Contact UniPred support." };
+  const admin = createAdminClient();
+  const code = String(randomInt(100000, 1000000));
+  await admin.from("whatsapp_link_codes").delete().eq("user_id", viewer.id).is("used_at", null);
+  const { error } = await admin.from("whatsapp_link_codes").insert({
+    code_hash: createHash("sha256").update(code).digest("hex"),
+    user_id: viewer.id,
+    expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+  });
+  if (error) return { ok: false, error: "WhatsApp linking isn't ready yet. Try again soon." };
+  return { ok: true, value: code };
 }

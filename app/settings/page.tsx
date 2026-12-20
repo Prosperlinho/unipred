@@ -6,10 +6,11 @@ import { PasswordForm } from "@/components/PasswordForm";
 import { requireViewer } from "@/lib/auth";
 import { getActiveSchools, getSchools } from "@/lib/data";
 import { paystack, type Bank } from "@/lib/paystack";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { PayoutAccount } from "@/lib/types";
 import { isValidFullName } from "@/lib/identity";
-import { LeaderboardToggle, PayoutForm, ProfileForm, SetFullNameForm } from "./SettingsForms";
+import { LeaderboardToggle, PayoutForm, ProfileForm, SetFullNameForm, WhatsAppLinkForm } from "./SettingsForms";
 
 export const metadata: Metadata = { title: "Settings · UniPred" };
 
@@ -35,7 +36,7 @@ export default async function SettingsPage() {
   const viewer = await requireViewer("/settings");
   const supabase = await createClient();
 
-  const [allSchools, activeSchools, { data: account }, bankList] = await Promise.all([
+  const [allSchools, activeSchools, { data: account }, bankList, { data: whatsappLink }] = await Promise.all([
     getSchools(),
     getActiveSchools(),
     supabase
@@ -44,6 +45,8 @@ export default async function SettingsPage() {
       .eq("user_id", viewer.id)
       .maybeSingle<PayoutAccount>(),
     loadBanks(),
+    // Null until migration 0035 is applied; the section still renders.
+    createAdminClient().from("whatsapp_links").select("phone").eq("user_id", viewer.id).maybeSingle(),
   ]);
 
   return (
@@ -68,6 +71,10 @@ export default async function SettingsPage() {
           ) : (
             <SetFullNameForm />
           )}
+        </Section>
+
+        <Section id="whatsapp" title="WhatsApp trading" subtitle="Trade from the WhatsApp group bot.">
+          <WhatsAppLinkForm linkedPhone={whatsappLink?.phone ?? null} />
         </Section>
 
         <Section id="privacy" title="Leaderboard" subtitle="Show or hide yourself.">
