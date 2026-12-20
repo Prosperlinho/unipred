@@ -316,3 +316,15 @@ export function shortlistForPrompt(items: NewsItem[], max = 26, perFeed = 5): Ne
   }
   return picked;
 }
+
+/** Research current news for a free-text topic via Google News RSS (Nigeria edition). */
+export async function researchTopic(topic: string, limit = 14): Promise<NewsItem[]> {
+  const q = encodeURIComponent(topic.slice(0, 120));
+  const feed: NewsFeed = {
+    id: "research",
+    name: "Google News",
+    url: `https://news.google.com/rss/search?q=${q}+when%3A7d&hl=en-NG&gl=NG&ceid=NG%3Aen`,
+    category: "Politics & News",
+  };
+  return fetchFeed(feed, limit);
+}

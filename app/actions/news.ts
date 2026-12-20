@@ -5,7 +5,7 @@ import { after } from "next/server";
 import { draftMarketFromText, type AiMarketFields } from "@/lib/ai";
 import { getViewer } from "@/lib/auth";
 import { friendlyError } from "@/lib/data";
-import { draftStoryIntoQueue, scanNewsIntoDrafts } from "@/lib/marketDrafts";
+import { draftStoryIntoQueue, researchTopicIntoDrafts, scanNewsIntoDrafts } from "@/lib/marketDrafts";
 import { dispatchNotifications } from "@/lib/notify";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ActionResult, Category, MarketDraft } from "@/lib/types";
@@ -32,6 +32,20 @@ function lagosStamp(date: Date): string {
 }
 
 /** Fetch feeds + ask AI for ideas. Admin-only; nothing is published. */
+export async function researchAndDraft(topic: string): Promise<ActionResult<{ message: string }>> {
+  const admin = await assertAdmin();
+  if (typeof admin === "string") return { ok: false, error: admin };
+  try {
+    const result = await researchTopicIntoDrafts(topic, admin.id);
+    revalidatePath("/admin");
+    return { ok: true, value: { message: result.created
+      ? `Researched current news and drafted ${result.created} market${result.created === 1 ? "" : "s"} — review below.`
+      : `Researched ${result.considered} stories but none made a fair market yet. Try different words.` } };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Research failed." };
+  }
+}
+
 export async function scanNews(): Promise<ActionResult<{ message: string }>> {
   const admin = await assertAdmin();
   if (typeof admin === "string") return { ok: false, error: admin };

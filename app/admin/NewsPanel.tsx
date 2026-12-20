@@ -3,7 +3,7 @@
 import { Check, ExternalLink, Loader2, Newspaper, RefreshCw, Sparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { approveDraft, draftStoryMarkets, rejectDraft, scanNews } from "@/app/actions/news";
+import { approveDraft, draftStoryMarkets, rejectDraft, researchAndDraft, scanNews } from "@/app/actions/news";
 import { inputCls } from "@/components/forms";
 import { useUI } from "@/context/UIContext";
 import { formatDate } from "@/lib/format";
@@ -24,6 +24,8 @@ export function NewsPanel({
   const [drafting, startDrafting] = useTransition();
   const [acting, setActing] = useState<string | null>(null);
   const [story, setStory] = useState("");
+  const [topic, setTopic] = useState("");
+  const [researching, startResearching] = useTransition();
 
   const scan = () =>
     startTransition(async () => {
@@ -39,6 +41,15 @@ export function NewsPanel({
       if (!res.ok) return toast(res.error, "error");
       toast(res.value.message, "success");
       setStory("");
+      router.refresh();
+    });
+
+  const research = () =>
+    startResearching(async () => {
+      const res = await researchAndDraft(topic);
+      if (!res.ok) return toast(res.error, "error");
+      toast(res.value.message, "success");
+      setTopic("");
       router.refresh();
     });
 
@@ -72,6 +83,34 @@ export function NewsPanel({
         >
           {pending && !acting ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Scan news now
         </button>
+      </div>
+
+      <div className="rounded-2xl border border-line bg-card p-4">
+        <p className="flex items-center gap-1.5 text-sm font-bold text-white">
+          <Sparkles className="size-4 text-brand" /> Tell it what to research
+        </p>
+        <p className="mt-1 text-xs text-muted">
+          Just say the topic — it searches current news itself and drafts markets immediately for your review.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <input
+            value={topic}
+            onChange={(event) => setTopic(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Enter" && topic.trim().length >= 3) research(); }}
+            maxLength={200}
+            disabled={researching || !aiConfigured}
+            placeholder="e.g. current NELFUND news and university news"
+            className={`${inputCls} min-w-0 flex-1`}
+          />
+          <button
+            type="button"
+            disabled={researching || !aiConfigured || topic.trim().length < 3}
+            onClick={research}
+            className="flex shrink-0 items-center gap-1.5 rounded-xl bg-brand px-4 py-2.5 text-sm font-bold text-black transition hover:brightness-110 disabled:opacity-50"
+          >
+            {researching ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />} Research &amp; draft
+          </button>
+        </div>
       </div>
 
       <div className="rounded-2xl border border-line bg-card p-4">

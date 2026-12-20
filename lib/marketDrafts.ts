@@ -1,7 +1,7 @@
 import "server-only";
 import { draftMarketsFromNews, draftMarketsFromStory } from "@/lib/ai";
 import { env, isAiConfigured } from "@/lib/env";
-import { fetchArticleContext, fetchNews, isHttpUrl, shortlistForPrompt } from "@/lib/news";
+import { fetchArticleContext, fetchNews, isHttpUrl, researchTopic, shortlistForPrompt } from "@/lib/news";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { GENERAL_SCHOOL_ID } from "@/lib/types";
 
@@ -171,4 +171,38 @@ export async function draftStoryIntoQueue(input: string, createdBy: string | nul
   }
 
   return { created: rows.length, found: markets.length, title, url, model: env.aiModel };
+}
+
+/** Research a free-text topic in current news, then draft markets into the queue. */
+export async function researchTopicIntoDrafts(topic: string, createdBy: string | null): Promise<ScanResult> {
+  if (!isAiConfigured) throw new Error("AI is not configured. Add AI_API_KEY to the environment first.");
+  const clean = topic.replace(/\s+/g, " ").trim().slice(0, 200);
+  if (clean.length < 3) throw new Error("Tell me what to research, e.g. \"NELFUND and university news\".");
+  const items = await researchTopic(clean, 14);
+  if (items.length === 0) throw new Error(`No current news found for "${clean}". Try different words.`);
+  const admin = createAdminClient();
+  const cutoff = new Date(Date.now() - 14 * 86_400_000).toISOString();
+  const { data: existing } = await admin.from("market_drafts").select("article_url").gte("created_at", cutoff).limit(500);
+  const seen = new Set(((existing ?? []) as Array<{ article_url: string }>).map((r) => r.article_url));
+  const fresh = items.filter((i) => !seen.has(i.url));
+  if (fresh.length === 0) return { created: 0, considered: items.length, skipped: items.length, errors: [], model: env.aiModel };
+  const drafts = await draftMarketsFromNews(fresh, 6);
+  const byUrl = new Map(fresh.map((i) => [i.url, i]));
+  const rows = drafts.flatMap((draft) => {
+    const item = byUrl.get(draft.articleUrl);
+    if (!item) return [];
+    return [{
+      status: "pending" as const, question: draft.question, category: draft.category,
+      criteria: draft.criteria, source: draft.source, school_id: GENERAL_SCHOOL_ID,
+      closes_at: new Date(Date.now() + draft.closesInHours * 3_600_000).toISOString(),
+      headline: item.title, article_url: item.url, feed_name: item.feedName,
+      published_at: item.publishedAt ? new Date(item.publishedAt).toISOString() : null,
+      ai_model: env.aiModel, confidence: draft.confidence,
+      reasoning: draft.reasoning || null, created_by: createdBy,
+    }];
+  });
+  if (rows.length === 0) return { created: 0, considered: fresh.length, skipped: fresh.length, errors: [], model: env.aiModel };
+  const { error } = await admin.from("market_drafts").insert(rows);
+  if (error) throw new Error(`Could not save the drafts: ${error.message}`);
+  return { created: rows.length, considered: fresh.length, skipped: fresh.length - rows.length, errors: [], model: env.aiModel };
 }
