@@ -84,13 +84,13 @@ async function requestModel(system: string, user: string): Promise<Response> {
     body: JSON.stringify({
       model: env.aiModel,
       temperature: 0.3,
-      max_tokens: 3000,
+      max_tokens: 1400,
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },
       ],
     }),
-    signal: AbortSignal.timeout(40_000),
+    signal: AbortSignal.timeout(25_000),
   });
 }
 
@@ -108,8 +108,7 @@ async function callModel(system: string, user: string): Promise<Record<string, u
     } catch (e) {
       const timedOut = e instanceof Error && e.name === "TimeoutError";
       lastError = timedOut ? "The AI took too long. Try again." : "Could not reach the AI provider.";
-      // Network hiccups get one retry; timeouts are costly, so do not repeat them.
-      if (!timedOut && attempt < 2) {
+      if (attempt < 2) {
         await wait(backoff(attempt));
         continue;
       }
