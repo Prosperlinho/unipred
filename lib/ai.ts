@@ -84,7 +84,7 @@ async function requestModel(system: string, user: string): Promise<Response> {
     body: JSON.stringify({
       model: env.aiModel,
       temperature: 0.3,
-      max_tokens: 1400,
+      max_tokens: 900,
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },
@@ -240,7 +240,7 @@ Return at most ${max} drafts. It is fine to return an empty array.`;
  * Returns a readable error instead of a partial market when the model fails.
  */
 export async function draftMarketFromText(input: string, categoryHint?: Category): Promise<AiMarketFields> {
-  const cleanInput = input.replace(/\s+/g, " ").trim().slice(0, 800);
+  const cleanInput = input.replace(/\s+/g, " ").trim().slice(0, 4000);
   if (cleanInput.length < 8) throw new Error("Paste a headline or describe the market idea first.");
 
   const system = `${MARKET_RULES}

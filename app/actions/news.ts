@@ -201,7 +201,12 @@ export async function draftMarketFields(input: string, categoryHint?: Category):
   if (text.length > 800) return { ok: false, error: "Keep the headline or idea under 800 characters." };
 
   try {
-    return { ok: true, value: await draftMarketFromText(text, categoryHint) };
+    const { researchTopic } = await import("@/lib/news");
+    const stories = await researchTopic(text, 8).catch(() => []);
+    const context = stories.length
+      ? `${text}\n\nCurrent news found:\n${stories.slice(0, 6).map((s) => `- ${s.title}: ${s.summary.slice(0, 200)} (${s.url})`).join("\n")}`
+      : text;
+    return { ok: true, value: await draftMarketFromText(context, categoryHint) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "The AI could not draft that market." };
   }
