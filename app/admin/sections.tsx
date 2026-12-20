@@ -45,7 +45,7 @@ function SectionError({ title, reason }: { title: string; reason?: string }) {
     <section className="space-y-3">
       <SectionHeading title={title} />
       <p className="rounded-2xl border border-dashed border-no/30 p-4 text-sm text-muted">
-        Couldn&apos;t load this part right now. Refresh the page to try again; everything else still works.
+        Couldn&apos;t load this part right now. Refresh the page to try again; everything else still works.{reason ? ` (${reason})` : ""}
       </p>
     </section>
   );
