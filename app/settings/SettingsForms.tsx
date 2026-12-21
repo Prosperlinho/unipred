@@ -256,7 +256,7 @@ export function WhatsAppLinkForm({ linkedPhone }: { linkedPhone: string | null }
       )}
       <p className="text-sm text-muted">
         Trade from the WhatsApp group: get a code, tap the green button to open the UniPred bot on WhatsApp (0916 636 8413), then send{" "}
-        <span className="font-semibold text-white">link &lt;code&gt;</span>. The code lasts 15 minutes and works once.
+        <span className="font-semibold text-white">link &lt;code&gt;</span>. The code lasts 1 minute and works once.
         Never share it — whoever uses it can trade with your balance.
       </p>
       {code && (

@@ -200,7 +200,7 @@ export async function createWhatsAppLinkCode(): Promise<ActionResult<string>> {
   const { error } = await admin.from("whatsapp_link_codes").insert({
     code_hash: createHash("sha256").update(code).digest("hex"),
     user_id: viewer.id,
-    expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+    expires_at: new Date(Date.now() + 60 * 1000).toISOString(),
   });
   if (error) return { ok: false, error: "WhatsApp linking isn't ready yet. Try again soon." };
   return { ok: true, value: code };
