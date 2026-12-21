@@ -129,17 +129,18 @@ async function start() {
           : msg.key.remoteJidAlt || remoteJid;
         const phone = phoneOf(senderJid);
         if (!phone) {
-          await sock.sendMessage(
-            remoteJid,
-            { text: "I couldn't read your number from the group. DM me directly to link and trade." },
-            { quoted: msg },
-          );
+          // Group + unreadable number = silence (unlinked rule, no spam).
+          if (!isGroup) await sock.sendMessage(remoteJid, { text: "I couldn't read your number. Try again." }, { quoted: msg });
           continue;
         }
 
+        // 5s cooldown is ONLY for !markets spam — other commands must not
+        // start the clock, or !trade then !markets gets silently dropped.
         const now = Date.now();
-        if (/^!markets\b/i.test(text) && now - (lastReplyAt.get(phone) || 0) < 5000) continue;
-        lastReplyAt.set(phone, now);
+        if (/^!markets\b/i.test(text)) {
+          if (now - (lastReplyAt.get(phone) || 0) < 5000) continue;
+          lastReplyAt.set(phone, now);
+        }
 
         const reply = await askApi(phone, text, msg.key.id, isGroup);
         if (reply) await sock.sendMessage(remoteJid, { text: reply }, { quoted: msg });
@@ -176,7 +177,7 @@ http
       !SECRET
         ? "UniPred bot is missing WHATSAPP_BOT_SECRET. In Render: Environment → add WHATSAPP_BOT_SECRET (same value as in Vercel) → save and redeploy. Then refresh this page for the QR."
         : connected
-          ? "UniPred bot connected. Add this number to your group and tag @unipred markets."
+          ? "UniPred bot connected. Add this number to your group and send !markets in the group."
           : "UniPred bot starting. Refresh in a few seconds for the QR.",
     );
   })
