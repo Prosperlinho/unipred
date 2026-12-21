@@ -29,7 +29,11 @@ export async function POST(req: Request) {
     return `🏆 #${codeOf(m)}${m.roomName ? ` · ${m.roomName}` : ""}\n${m.question}\n\nYES ${yes}% · NO ${100 - yes}%\n⏰ Closes ${when(m.closes_at)}\n💰 Pool ₦${Math.round(total / 100).toLocaleString()} · ${m.traders ?? 0} traders\n\n@unipred !trade yes ${codeOf(m)} 500`;
   };
 
-  if (!cleanPhone || !msg) return reply("Send 'markets' to see open markets.");
+  // No "!" in a group = silence, exactly as agreed. Without this, a casual
+  // tagged message containing "yes" and a number fell through to the legacy
+  // trade parser and placed a real trade on the first open market.
+  if (is_group && !bang) return silent();
+  if (!cleanPhone || (!msg && !bang)) return reply("Send !markets to see open markets.");
 
   // Redelivered WhatsApp messages must never act twice.
   if (message_id) {
@@ -63,7 +67,7 @@ export async function POST(req: Request) {
     }
   }
 
-  if (bang && !msg) return reply(RULES);
+  if (bang && !msg) return is_group && !senderLink ? silent() : reply(RULES);
   if (/^(markets|list|help)$/i.test(msg)) {
     if (is_group && !senderLink) return silent();
     return reply(list.length ? "📊 OPEN MARKETS\n\n" + list.map((m) => card(m)).join("\n\n") : "No open markets right now. Create one: @unipred !market Will ...? 3d");
@@ -132,15 +136,15 @@ export async function POST(req: Request) {
       if (!room) return reply("Create a room first: @unipred !room create Kingsmen");
     }
     let q = createMarket[2].trim();
-    let hours = 24;
+    let minutes = 24 * 60;
     const timeMatch = q.match(/\s+(\d+)\s*(m|h|d|w)$/i);
     if (timeMatch) {
       const n = Number(timeMatch[1]); const unit = timeMatch[2].toLowerCase();
-      hours = unit === "m" ? Math.max(1, Math.round(n / 60)) : unit === "h" ? n : unit === "d" ? n * 24 : n * 168;
+      minutes = unit === "m" ? n : unit === "h" ? n * 60 : unit === "d" ? n * 1440 : n * 10080;
       q = q.slice(0, timeMatch.index).trim();
     }
     if (!q.endsWith("?")) q += "?";
-    const { data: created, error } = await admin.rpc("room_market_for", { p_user: link.user_id, p_room: room.id, p_question: q, p_hours: hours });
+    const { data: created, error } = await admin.rpc("room_market_for", { p_user: link.user_id, p_room: room.id, p_question: q, p_minutes: minutes });
     if (error) return reply(`❌ ${error.message}`);
     const marketId = (created as { id?: string })?.id;
     let code = codeOf({ question: q });
@@ -151,7 +155,7 @@ export async function POST(req: Request) {
         code = codeOf({ question: q }) + Math.floor(10 + Math.random() * 90);
       }
     }
-    const closes = new Date(Date.now() + hours * 3600_000).toISOString();
+    const closes = new Date(Date.now() + minutes * 60_000).toISOString();
     return reply(card({ id: marketId ?? "", question: q, stake_yes_kobo: 0, stake_no_kobo: 0, closes_at: closes, room_id: room.id, code, traders: 0, roomName: room.name } as MarketRow));
   }
 
@@ -165,7 +169,7 @@ export async function POST(req: Request) {
   }
 
   const tradeCmd = msg.match(/^trade\s+(yes|no)\s+#?([a-z0-9]{2,10})\s+(\d[\d,]*)$/i);
-  const m = tradeCmd || msg.match(/\b(yes|no)\b[^0-9]*(\d[\d,]*)\b(?:[^0-9]*\bon\s+#?([a-z0-9]{2,10}|\d+))?/i);
+  const m = tradeCmd || (bang ? msg.match(/\b(yes|no)\b[^0-9]*(\d[\d,]*)\b(?:[^0-9]*\bon\s+#?([a-z0-9]{2,10}|\d+))?/i) : null);
   if (!m) return is_group && !bang ? silent() : reply("Try: @unipred !trade yes HOF26 4000 — or !markets");
   const outcome = m[1].toUpperCase();
   const amount = Number((tradeCmd ? m[3] : m[2]).replace(/,/g, ""));

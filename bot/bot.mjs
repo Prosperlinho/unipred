@@ -106,13 +106,13 @@ async function start() {
             /^\/trade\b/i.test(text) ||
             // Mention ID we don't recognise (LID not exposed yet) but a
             // bot command straight after it — that is unmistakably for us.
-            /^@\d{7,}\s+\/?(markets|list|help|rooms|balance|create room|create market|join room|yes|no)\b/i.test(text);
+            /^@\d{7,}\s+(!|\/?(markets|list|help|rooms|balance|create room|create market|join room|yes|no)\b)/i.test(text);
           // One line per group message so Render Logs show whether the bot
           // heard it and why it did or didn't answer — no more guessing.
           console.log(
             `group msg tagged=${tagged} mentioned=${mentioned.join(",") || "-"} bot=${[...botUsers].join(",") || "-"}`,
           );
-          if (!tagged) continue;
+          if (!tagged && !/^!/.test(text.trim())) continue;
           text = text
             .replace(/@unipred\b/gi, "")
             .replace(/^unipred\b/i, "")
@@ -138,7 +138,7 @@ async function start() {
         }
 
         const now = Date.now();
-        if (now - (lastReplyAt.get(phone) || 0) < 5000) continue;
+        if (/^!markets\b/i.test(text) && now - (lastReplyAt.get(phone) || 0) < 5000) continue;
         lastReplyAt.set(phone, now);
 
         const reply = await askApi(phone, text, msg.key.id, isGroup);
