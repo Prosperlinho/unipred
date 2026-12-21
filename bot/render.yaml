@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: unipred-whatsapp-bot
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: WHATSAPP_BOT_SECRET
+        sync: false
