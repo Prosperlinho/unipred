@@ -10,7 +10,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 export async function POST(req: Request) {
   if (!process.env.WHATSAPP_BOT_SECRET || req.headers.get("x-bot-secret") !== process.env.WHATSAPP_BOT_SECRET)
     return Response.json({ error: "unauthorized" }, { status: 401 });
-  const { phone, text, message_id } = await req.json().catch(() => ({}));
+  const { phone, text, message_id, is_group } = await req.json().catch(() => ({}));
   const cleanPhone = String(phone ?? "").replace(/\D/g, "");
   const msg = String(text ?? "").trim();
   const admin = createAdminClient();
@@ -64,6 +64,7 @@ export async function POST(req: Request) {
   if (!link) return reply("Link your UniPred account first: unipred.site → Settings → WhatsApp trading, get your code, then DM this bot: link <code>");
 
   if (/^balance$/i.test(msg)) {
+    if (is_group) return reply("DM me 'balance' privately — balances stay private.");
     const [{ data: p }, { data: w }] = await Promise.all([
       admin.from("profiles").select("username").eq("id", link.user_id).maybeSingle(),
       admin.from("wallets").select("balance_kobo").eq("user_id", link.user_id).maybeSingle(),
@@ -85,5 +86,5 @@ export async function POST(req: Request) {
   });
   if (error) return reply(`❌ ${error.message}`);
   const bal = Number((data as { balance_kobo?: number })?.balance_kobo ?? 0) / 100;
-  return reply(`✅ ${outcome} ₦${amount.toLocaleString()} placed on “${market.question}”\nBalance: ₦${bal.toLocaleString()}`);
+  return reply(is_group ? `✅ ${outcome} ₦${amount.toLocaleString()} placed on “${market.question}”` : `✅ ${outcome} ₦${amount.toLocaleString()} placed on “${market.question}”\nBalance: ₦${bal.toLocaleString()}`);
 }
