@@ -63,6 +63,37 @@ export async function POST(req: Request) {
   const { data: link } = await admin.from("whatsapp_links").select("user_id").eq("phone", cleanPhone).maybeSingle();
   if (!link) return reply("Link your UniPred account first: unipred.site → Settings → WhatsApp trading, get your code, then DM this bot: link <code>");
 
+
+  const createRoom = msg.match(/^create room\s+(.{3,50})$/i);
+  if (createRoom) {
+    const { data, error } = await admin.rpc("create_room_for", { p_user: link.user_id, p_name: createRoom[1].trim() });
+    if (error) return reply(`❌ ${error.message}`);
+    const r = data as { id?: string; invite_code?: string };
+    return reply(`✅ Room “${createRoom[1].trim()}” created. Invite code: ${r.invite_code ?? ""}\nOthers join with: @unipred join room ${r.invite_code ?? ""}\nCreate a market: @unipred create market in ${createRoom[1].trim()}: Will ...?`);
+  }
+  const joinRoom = msg.match(/^join room\s+([a-z0-9]{4,12})$/i);
+  if (joinRoom) {
+    const { error } = await admin.rpc("join_room_for", { p_user: link.user_id, p_code: joinRoom[1].toUpperCase() });
+    if (error) return reply(`❌ ${error.message}`);
+    return reply("✅ Joined the room. Send 'rooms' to see your rooms.");
+  }
+  if (/^rooms$/i.test(msg)) {
+    const { data: mem } = await admin.from("room_members").select("room_id").eq("user_id", link.user_id).limit(10);
+    const ids = (mem ?? []).map((r) => r.room_id);
+    if (!ids.length) return reply("No rooms yet. Create one: @unipred create room Hostel League");
+    const { data: rms } = await admin.from("rooms").select("name,invite_code").in("id", ids);
+    return reply((rms ?? []).map((r, i) => `${i + 1}. ${r.name} (code ${r.invite_code})`).join("\n"));
+  }
+  const createMarket = msg.match(/^create market in\s+(.+?)\s*:\s*(.{10,160})$/i);
+  if (createMarket) {
+    const { data: room } = await admin.from("rooms").select("id,name").ilike("name", createMarket[1].trim()).maybeSingle();
+    if (!room) return reply(`No room named “${createMarket[1].trim()}”. Send 'rooms' to see yours.`);
+    const q = createMarket[2].trim().endsWith("?") ? createMarket[2].trim() : createMarket[2].trim() + "?";
+    const { error } = await admin.rpc("room_market_for", { p_user: link.user_id, p_room: room.id, p_question: q });
+    if (error) return reply(`❌ ${error.message}`);
+    return reply(`✅ Market created in ${room.name}: “${q}”\nCloses in 24 hours. Trade: @unipred markets`);
+  }
+
   if (/^balance$/i.test(msg)) {
     if (is_group) return reply("DM me 'balance' privately — balances stay private.");
     const [{ data: p }, { data: w }] = await Promise.all([
