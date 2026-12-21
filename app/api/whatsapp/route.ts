@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   const admin = createAdminClient();
   const reply = (t: string) => Response.json({ reply: t });
   const silent = () => Response.json({ reply: null });
-  const RULES = "Commands (in group, no tag needed):\n!trade yes HOF26 4000\n!market Will ...? 3d\n!markets\n!room create Kingsmen\n!room join CODE\n!rooms\n!balance (DM only)\n! → help";
+  const RULES = "Commands (in group, no tag needed):\n!trade yes HOF26 4000\n!market Will ...? 3d\n!markets\n!room create Kingsmen\n!room join CODE\n!rooms\n!balance (DM only)\n!leaderboard [room]\n!info\n! → help";
   const codeOf = (m: { code?: string | null; question: string }) =>
     (m.code || m.question.replace(/[^a-z0-9 ]/gi, "").split(" ").filter((w) => w.length > 2).slice(0, 2).map((w) => w.slice(0, 3)).join("")).toUpperCase().slice(0, 8);
   const when = (iso: string) => new Date(iso).toLocaleString("en-NG", { timeZone: "Africa/Lagos", weekday: "short", hour: "numeric", minute: "2-digit" });
@@ -125,7 +125,7 @@ export async function POST(req: Request) {
     const ids = (mem ?? []).map((r) => r.room_id);
     if (!ids.length) return reply("No rooms yet. Create one: !room create Hostel League");
     const { data: rms } = await admin.from("rooms").select("name,invite_code").in("id", ids);
-    return reply((rms ?? []).map((r, i) => `${i + 1}. ${r.name} (code ${r.invite_code})`).join("\n"));
+    return reply((rms ?? []).map((r) => `🏠 ${r.name} · #${r.invite_code}`).join("\n"));
   }
   const createMarket = msg.match(/^(?:market|create market)(?:\s+in\s+(.+?)\s*:)?\s*(.{10,160})$/i);
   if (createMarket) {
@@ -166,6 +166,43 @@ export async function POST(req: Request) {
     }
     const closes = new Date(Date.now() + minutes * 60_000).toISOString();
     return reply(card({ id: marketId ?? "", question: q, stake_yes_kobo: 0, stake_no_kobo: 0, closes_at: closes, room_id: room.id, code, traders: 0, roomName: room.name } as MarketRow));
+  }
+
+  if (/^info$/i.test(msg))
+    return reply("UniPred bot — trade prediction markets right inside WhatsApp from your unipred.site balance. Link once in Settings, then: !markets · !trade yes CODE 500 · !market Will ...? 3d");
+  const lb = msg.match(/^leaderboard(?:\s+#?(.+))?$/i);
+  if (lb) {
+    let room: { id: string; name: string; invite_code: string } | null = null;
+    if (lb[1]) {
+      const wanted = lb[1].trim();
+      const { data: mem } = await admin.from("room_members").select("room_id").eq("user_id", link.user_id).limit(20);
+      const ids = (mem ?? []).map((r) => r.room_id);
+      const { data: rms } = ids.length ? await admin.from("rooms").select("id,name,invite_code").in("id", ids) : { data: [] };
+      const matches = (rms ?? []).filter((r) => r.invite_code.toUpperCase() === wanted.toUpperCase() || r.name.toLowerCase() === wanted.toLowerCase());
+      if (!matches.length) return reply(`No room “${wanted}” among yours. Send !rooms.`);
+      if (matches.length > 1 && !matches.some((r) => r.invite_code.toUpperCase() === wanted.toUpperCase()))
+        return reply(`Two rooms named ${wanted} — use code:\n` + matches.map((r) => `!leaderboard #${r.invite_code}`).join("\n"));
+      room = matches.find((r) => r.invite_code.toUpperCase() === wanted.toUpperCase()) ?? matches[0];
+    }
+    if (!room) {
+      const { data } = await admin.rpc("leaderboard", { p_period: "week", p_school: null, p_limit: 10 });
+      const rows = (data ?? []) as { rank: number; username: string; profit_kobo: number }[];
+      return reply(rows.length
+        ? "🏆 LEADERBOARD — this week\n" + rows.map((r) => `${r.rank}. @${r.username} · +₦${Math.round(Number(r.profit_kobo) / 100).toLocaleString()}`).join("\n")
+        : "🏆 LEADERBOARD — this week\nNo profits yet. Trade: !markets");
+    }
+    const { data: roomMarkets } = await admin.from("markets").select("id").eq("room_id", room.id).eq("status", "resolved");
+    const mIds = (roomMarkets ?? []).map((m) => m.id);
+    if (!mIds.length) return reply(`🏆 ${room.name} — no resolved markets yet.`);
+    const { data: ledger } = await admin.from("ledger").select("user_id,amount_kobo").in("market_id", mIds)
+      .in("kind", ["trade_buy", "trade_sell", "payout", "refund"]);
+    const profit = new Map<string, number>();
+    for (const l of ledger ?? []) profit.set(l.user_id, (profit.get(l.user_id) ?? 0) + Number(l.amount_kobo));
+    const ranked = [...profit.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    if (!ranked.length) return reply(`🏆 ${room.name} — no profits yet.`);
+    const { data: profs } = await admin.from("profiles").select("id,username").in("id", ranked.map(([id]) => id));
+    const name = new Map((profs ?? []).map((x) => [x.id, x.username]));
+    return reply(`🏆 ${room.name} LEADERBOARD\n` + ranked.map(([id, v], i) => `${i + 1}. @${name.get(id) ?? "member"} · +₦${Math.round(v / 100).toLocaleString()}`).join("\n"));
   }
 
   if (/^balance$/i.test(msg)) {
