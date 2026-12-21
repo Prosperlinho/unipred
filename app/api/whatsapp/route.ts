@@ -26,17 +26,37 @@ export async function POST(req: Request) {
     if (error) return Response.json({ reply: null });
   }
 
-  const { data: markets } = await admin.from("markets").select("id,question,stake_yes_kobo,stake_no_kobo,closes_at")
-    .eq("status", "open").gt("closes_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(8);
-  const list = markets ?? [];
+  // Room questions must not leak into everyone's list: the admin client
+  // bypasses RLS, and only room members may bet on them. Main markets come
+  // first (same numbers for everyone), then the sender's own room markets,
+  // labelled with the room name.
+  const { data: senderLink } = await admin.from("whatsapp_links").select("user_id").eq("phone", cleanPhone).maybeSingle();
+  const { data: markets } = await admin.from("markets").select("id,question,stake_yes_kobo,stake_no_kobo,closes_at,room_id")
+    .eq("status", "open").is("room_id", null).gt("closes_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(8);
+  type MarketRow = NonNullable<typeof markets>[number] & { roomName?: string };
+  const list: MarketRow[] = [...(markets ?? [])];
+  if (senderLink) {
+    const { data: mem } = await admin.from("room_members").select("room_id").eq("user_id", senderLink.user_id).limit(20);
+    const roomIds = (mem ?? []).map((r) => r.room_id);
+    if (roomIds.length) {
+      const [{ data: roomMarkets }, { data: roomRows }] = await Promise.all([
+        admin.from("markets").select("id,question,stake_yes_kobo,stake_no_kobo,closes_at,room_id")
+          .eq("status", "open").in("room_id", roomIds).gt("closes_at", new Date().toISOString())
+          .order("created_at", { ascending: false }).limit(8),
+        admin.from("rooms").select("id,name").in("id", roomIds),
+      ]);
+      const roomName = new Map((roomRows ?? []).map((r) => [r.id, r.name]));
+      for (const m of roomMarkets ?? []) list.push({ ...m, roomName: roomName.get(m.room_id ?? "") ?? "Room" });
+    }
+  }
 
   if (/^(markets|list|help)$/i.test(msg))
     return reply(list.length
       ? list.map((m, i) => {
           const total = Number(m.stake_yes_kobo) + Number(m.stake_no_kobo);
           const yesPct = total > 0 ? Math.round((Number(m.stake_yes_kobo) / total) * 100) : 50;
-          return `${i + 1}. ${m.question} (YES ${yesPct}%)`;
-        }).join("\n") + "\n\nTrade: YES 500 on 1  ·  Balance: balance"
+          return `${i + 1}. ${m.roomName ? `[${m.roomName}] ` : ""}${m.question} (YES ${yesPct}%)`;
+        }).join("\n") + "\n\nTrade: YES 500 on 1  ·  Balance: balance (DM)\nRooms: create room <name> · rooms · join room <code>"
       : "No open markets right now.");
 
   const linkCmd = msg.match(/^(?:link\s+)?<?(\d{6})>?$/i);
@@ -60,7 +80,7 @@ export async function POST(req: Request) {
   if (/^link\b/i.test(msg))
     return reply("To link: open unipred.site → Settings → WhatsApp trading, get your 6-digit code, then DM this bot: link 123456");
 
-  const { data: link } = await admin.from("whatsapp_links").select("user_id").eq("phone", cleanPhone).maybeSingle();
+  const link = senderLink;
   if (!link) return reply("Link your UniPred account first: unipred.site → Settings → WhatsApp trading, get your code, then DM this bot: link <code>");
 
 
@@ -86,12 +106,17 @@ export async function POST(req: Request) {
   }
   const createMarket = msg.match(/^create market in\s+(.+?)\s*:\s*(.{10,160})$/i);
   if (createMarket) {
-    const { data: room } = await admin.from("rooms").select("id,name").ilike("name", createMarket[1].trim()).maybeSingle();
+    // Room names aren't unique — prefer the sender's own newest room with
+    // that name instead of failing when two rooms share it.
+    const wanted = createMarket[1].trim().replace(/[%_\\]/g, "\\$&");
+    const { data: candidates } = await admin.from("rooms").select("id,name,owner_id")
+      .ilike("name", wanted).order("created_at", { ascending: false }).limit(10);
+    const room = (candidates ?? []).find((r) => r.owner_id === link.user_id) ?? (candidates ?? [])[0];
     if (!room) return reply(`No room named “${createMarket[1].trim()}”. Send 'rooms' to see yours.`);
     const q = createMarket[2].trim().endsWith("?") ? createMarket[2].trim() : createMarket[2].trim() + "?";
     const { error } = await admin.rpc("room_market_for", { p_user: link.user_id, p_room: room.id, p_question: q });
     if (error) return reply(`❌ ${error.message}`);
-    return reply(`✅ Market created in ${room.name}: “${q}”\nCloses in 24 hours. Trade: @unipred markets`);
+    return reply(`✅ Market created in ${room.name}: “${q}”\nCloses in 24 hours. Members: @unipred markets — it shows labelled [${room.name}], then YES 500 on <its number>.`);
   }
 
   if (/^balance$/i.test(msg)) {
