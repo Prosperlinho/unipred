@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { parseWhatsAppAgent } from "@/lib/ai";
 
 /**
  * WhatsApp group bot endpoint. Auth: x-bot-secret header = WHATSAPP_BOT_SECRET.
@@ -19,7 +20,7 @@ export async function POST(req: Request) {
   const admin = createAdminClient();
   const reply = (t: string) => Response.json({ reply: t });
   const silent = () => Response.json({ reply: null });
-  const RULES = "Commands (in group, no tag needed):\n!trade yes HOF26 4000\n!market Will ...? 3d\n!markets\n!room create Kingsmen\n!room join CODE\n!rooms\n!balance (DM only)\n!leaderboard [room]\n!info\n! → help";
+  const RULES = "Commands (in group, no tag needed):\n!trade yes HOF26 4000\n!market Will ...? 3d\n!markets\n!room create Kingsmen\n!room join CODE\n!rooms\n!balance (DM only)\n!leaderboard [room]\n!info\n! → help\nOr tag @unipred and talk plain: \"Stephenie go win, put 2k\"";
   const codeOf = (m: { code?: string | null; question: string }) =>
     (m.code || m.question.replace(/[^a-z0-9 ]/gi, "").split(" ").filter((w) => w.length > 2).slice(0, 2).map((w) => w.slice(0, 3)).join("")).toUpperCase().slice(0, 8);
   const when = (iso: string) => new Date(iso).toLocaleString("en-NG", { timeZone: "Africa/Lagos", weekday: "short", hour: "numeric", minute: "2-digit" });
@@ -29,10 +30,11 @@ export async function POST(req: Request) {
     return `🏆 #${codeOf(m)}${m.roomName ? ` · ${m.roomName}` : ""}\n${m.question}\n\nYES ${yes}% · NO ${100 - yes}%\n⏰ Closes ${when(m.closes_at)}\n💰 Pool ₦${Math.round(total / 100).toLocaleString()} · ${m.traders ?? 0} traders\n\n!trade yes ${codeOf(m)} 500`;
   };
 
-  // No "!" in a group = silence, exactly as agreed. Without this, a casual
-  // tagged message containing "yes" and a number fell through to the legacy
-  // trade parser and placed a real trade on the first open market.
-  if (is_group && !bang) return silent();
+  // Group messages reach here only two ways (bot/bot.mjs enforces it):
+  // a "!" command from anyone, or plain talk that tagged the bot. Untagged
+  // casual chat never leaves the bot. Tagged plain talk goes to the agent
+  // below — never to the loose trade parser, which once would have traded
+  // a casual "yes I paid 5000" on the first open market.
   if (!cleanPhone || (!msg && !bang)) return reply("Send !markets to see open markets.");
 
   // Redelivered WhatsApp messages must never act twice.
@@ -105,6 +107,46 @@ export async function POST(req: Request) {
 
   const link = senderLink;
   if (!link) return is_group ? silent() : reply("Link your UniPred account first: unipred.site → Settings → WhatsApp trading, get your code, then DM this bot: link <code>");
+
+  // Agent: tagged plain talk in a group trades directly when clear
+  // (member's call, 2026-12-21: no confirm step). The model only parses;
+  // every guard below is deterministic — linked member (checked above),
+  // market must be in the sender's own list (main + rooms they belong to,
+  // so room trades stay members-only), amount must literally appear in
+  // their message, and low confidence asks instead of guessing with money.
+  if (is_group && !bang) {
+    const list = await loadList();
+    let intent;
+    try {
+      intent = await parseWhatsAppAgent(msg, list.map((m) => {
+        const total = Number(m.stake_yes_kobo) + Number(m.stake_no_kobo);
+        return { code: codeOf(m), question: m.question, yesPercent: total > 0 ? Math.round((Number(m.stake_yes_kobo) / total) * 100) : 50 };
+      }));
+    } catch {
+      return reply("Agent is slow right now — trade direct: !trade yes CODE 500 (see !markets)");
+    }
+    if (intent.action === "none") return silent();
+    if (intent.action === "ask") return reply(intent.reply || "Which market and how much? Example: tag me \"Stephenie go win, put 2k\" — or !markets");
+    const market = list.find((x) => codeOf(x) === intent.code);
+    // Amount must be written by the member: 2000, 2,000, 2k or 1.5k.
+    const written = [...msg.matchAll(/(?<![a-z0-9])(\d[\d,]*(?:\.\d+)?)\s*(k)?\b/gi)]
+      .map((x) => Number(x[1].replace(/,/g, "")) * (x[2] ? 1000 : 1));
+    if (!market || !intent.outcome || intent.confidence < 0.8 || !written.includes(intent.amountNaira) || intent.amountNaira < 1)
+      return reply(`Not sure I read that right — no trade placed. Say it like: tag me "Stephenie go win, put 2k" or use !trade yes ${market ? codeOf(market) : "CODE"} 500`);
+    if (market.room_id) {
+      const { data: mem } = await admin.from("room_members").select("room_id").eq("room_id", market.room_id).eq("user_id", link.user_id).maybeSingle();
+      if (!mem) return reply("You're not in that room. Join first: !room join CODE");
+    }
+    const { data, error } = await admin.rpc("place_bet_for", {
+      p_user: link.user_id, p_market: market.id, p_outcome: intent.outcome, p_amount_kobo: Math.round(intent.amountNaira * 100),
+    });
+    if (error) return reply(`❌ ${error.message}`);
+    void data;
+    const totalAfter = Number(market.stake_yes_kobo) + Number(market.stake_no_kobo) + intent.amountNaira * 100;
+    const yesAfter = Math.round(((Number(market.stake_yes_kobo) + (intent.outcome === "YES" ? intent.amountNaira * 100 : 0)) / totalAfter) * 100);
+    // Group confirmation never shows balance.
+    return reply(`✅ ${intent.outcome} ₦${intent.amountNaira.toLocaleString()} on #${codeOf(market)} · YES now ${yesAfter}%`);
+  }
 
 
   const createRoom = msg.match(/^(?:room create|create room)\s+(.{3,50})$/i);
