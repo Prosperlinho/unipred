@@ -39,7 +39,7 @@ export async function POST(req: Request) {
         }).join("\n") + "\n\nTrade: YES 500 on 1  ·  Balance: balance"
       : "No open markets right now.");
 
-  const linkCmd = msg.match(/^link\s+(\d{6})$/i);
+  const linkCmd = msg.match(/^(?:link\s+)?<?(\d{6})>?$/i);
   if (linkCmd) {
     const codeHash = createHash("sha256").update(linkCmd[1]).digest("hex");
     const { data: code } = await admin

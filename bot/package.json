@@ -1,1 +1,1 @@
-{"dependencies":{"@whiskeysockets/baileys":"^7.0.0","pino":"^9.0.0","qrcode":"^1.5.4"},"engines":{"node":">=20"},"name":"unipred-whatsapp-bot","private":true,"scripts":{"start":"node bot.mjs"},"type":"module"}
+{"dependencies":{"@whiskeysockets/baileys":"^7.0.0","pino":"^9.0.0","qrcode":"^1.5.4"},"engines":{"node":">=20"},"name":"unipred-whatsapp-bot","private":true,"scripts":{"build":"node --check bot.mjs","start":"node bot.mjs"},"type":"module"}

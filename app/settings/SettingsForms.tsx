@@ -255,14 +255,15 @@ export function WhatsAppLinkForm({ linkedPhone }: { linkedPhone: string | null }
         </div>
       )}
       <p className="text-sm text-muted">
-        Trade from the WhatsApp group: get a code, then DM the UniPred bot{" "}
+        Trade from the WhatsApp group: get a code, tap the green button to open the UniPred bot on WhatsApp (0916 636 8413), then send{" "}
         <span className="font-semibold text-white">link &lt;code&gt;</span>. The code lasts 15 minutes and works once.
         Never share it — whoever uses it can trade with your balance.
       </p>
       {code && (
         <div className="rounded-xl border border-line bg-bg px-3 py-3 text-center">
           <span className="text-2xl font-extrabold tracking-[0.3em] text-white tabular-nums">{code}</span>
-          <p className="mt-1 text-[11px] text-muted">DM the bot: link {code}</p>
+          <p className="mt-1 text-[11px] text-muted">Tap below — it opens WhatsApp with the code ready to send.</p>
+          <a href={`https://wa.me/2349166368413?text=${encodeURIComponent(`link ${code}`)}`} target="_blank" rel="noreferrer" className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] py-3 font-bold text-black transition hover:brightness-110">Open WhatsApp &amp; link</a>
         </div>
       )}
       {error && <FormMessage error={error} />}

@@ -15,8 +15,10 @@ import QRCode from "qrcode";
 const API = process.env.UNIPRED_API_URL || "https://unipred.site/api/whatsapp";
 const SECRET = process.env.WHATSAPP_BOT_SECRET || process.env.BOT_SECRET;
 if (!SECRET) {
-  console.error("WHATSAPP_BOT_SECRET missing — set it in Render env vars.");
-  process.exit(1);
+  // Don't crash-loop: Render would just show a failed deploy. Serve a plain
+  // status page naming the missing variable instead (see server below),
+  // and don't start WhatsApp until it's set.
+  console.error("WHATSAPP_BOT_SECRET missing — set it in Render env vars, then redeploy.");
 }
 
 let latestQr = null;
@@ -125,6 +127,19 @@ async function start() {
         if (reply) await sock.sendMessage(remoteJid, { text: reply }, { quoted: msg });
       } catch (e) {
         console.error("message error:", e.message);
+        // Never fail silently: a 401 means the Render and Vercel secrets
+        // don't match, anything else means the site/API is unreachable.
+        // Naming it in the reply saves a round of guessing.
+        try {
+          const hint = /API 401/.test(e.message)
+            ? "the bot secret in Render doesn't match the one in Vercel"
+            : "UniPred didn't answer";
+          await sock.sendMessage(
+            remoteJid,
+            { text: `⚠️ Bot heard you, but ${hint}. Tell the admin — your trade was NOT placed.` },
+            { quoted: msg },
+          );
+        } catch {}
       }
     }
   });
@@ -140,14 +155,30 @@ http
     }
     res.writeHead(200, { "content-type": "text/plain" });
     res.end(
-      connected
-        ? "UniPred bot connected. Add this number to your group and tag @unipred markets."
-        : "UniPred bot starting. Refresh in a few seconds for the QR.",
+      !SECRET
+        ? "UniPred bot is missing WHATSAPP_BOT_SECRET. In Render: Environment → add WHATSAPP_BOT_SECRET (same value as in Vercel) → save and redeploy. Then refresh this page for the QR."
+        : connected
+          ? "UniPred bot connected. Add this number to your group and tag @unipred markets."
+          : "UniPred bot starting. Refresh in a few seconds for the QR.",
     );
   })
   .listen(process.env.PORT || 3000);
 
-start().catch((e) => {
+if (SECRET) start().catch((e) => {
   console.error(e);
   process.exit(1);
 });
+
+// Render's free tier spins down after 15 minutes without inbound HTTP
+// traffic — and WhatsApp group messages are NOT inbound HTTP, so nothing
+// would wake the bot. Worse, spin-down wipes the local filesystem, which
+// holds the WhatsApp pairing (auth/), so the bot would need a fresh QR
+// scan after every nap. Pinging our own public URL every 10 minutes
+// counts as inbound traffic and keeps the pairing alive. One free
+// service kept awake uses ~730 of the 750 free instance hours/month.
+const SELF_URL = process.env.RENDER_EXTERNAL_URL;
+if (SELF_URL) {
+  setInterval(() => {
+    fetch(SELF_URL).catch((e) => console.error("keep-alive ping failed:", e.message));
+  }, 10 * 60 * 1000);
+}
