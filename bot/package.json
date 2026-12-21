@@ -1,16 +1,1 @@
-{
-  "name": "unipred-whatsapp-bot",
-  "type": "module",
-  "dependencies": {
-    "@whiskeysockets/baileys": "^6.7.24",
-    "https-proxy-agent": "^9.1.0",
-    "qrcode": "^1.5.4",
-    "qrcode-terminal": "^0.12.0"
-  },
-  "scripts": {
-    "start": "node bot.mjs"
-  },
-  "engines": {
-    "node": ">=20"
-  }
-}
+{"dependencies":{"@whiskeysockets/baileys":"^7.0.0","pino":"^9.0.0","qrcode":"^1.5.4"},"engines":{"node":">=20"},"name":"unipred-whatsapp-bot","private":true,"scripts":{"start":"node bot.mjs"},"type":"module"}
