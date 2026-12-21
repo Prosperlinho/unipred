@@ -211,7 +211,7 @@ export async function POST(req: Request) {
   }
 
   if (/^info$/i.test(msg))
-    return reply("UniPred bot — trade prediction markets right inside WhatsApp from your unipred.site balance. Link once in Settings, then: !markets · !trade yes CODE 500 · !market Will ...? 3d");
+    return reply("UniPred is a campus prediction market: predict YES or NO on real events — NELFUND, exams, NEPA, H.O.F — trade with your balance, collect when you're right. This bot lets you do it inside WhatsApp: !markets · !trade yes CODE 500 · tag me and talk normal.");
   const lb = msg.match(/^leaderboard(?:\s+#?(.+))?$/i);
   if (lb) {
     let room: { id: string; name: string; invite_code: string } | null = null;
