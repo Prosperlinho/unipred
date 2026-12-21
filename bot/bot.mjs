@@ -89,19 +89,37 @@ async function start() {
         if (!text) continue;
 
         if (isGroup) {
+          // A real WhatsApp mention arrives as "@<number-or-lid>", not the
+          // saved name "@Unipred", and the mentioned JID may use the bot's
+          // LID while sock.user.id is its phone JID (or vice versa). Compare
+          // only the user part of every ID we have, and also accept the
+          // "@<digits>" form in the text itself, so a tag can't slip past
+          // on an ID-format mismatch and fail silently.
           const mentioned = msg.message.extendedTextMessage?.contextInfo?.mentionedJid || [];
-          const botIds = [sock.user?.id, sock.user?.lid]
-            .filter(Boolean)
-            .map((j) => j.split(":")[0] + "@" + j.split("@")[1]);
+          const userPart = (j) => String(j || "").split("@")[0].split(":")[0];
+          const botUsers = new Set([sock.user?.id, sock.user?.lid].filter(Boolean).map(userPart));
           const tagged =
-            mentioned.some((j) => botIds.includes(j)) ||
+            mentioned.some((j) => botUsers.has(userPart(j))) ||
+            [...botUsers].some((u) => u && text.includes("@" + u)) ||
             /@unipred\b/i.test(text) ||
-            /^\/trade\b/i.test(text);
+            /^unipred\b/i.test(text) ||
+            /^\/trade\b/i.test(text) ||
+            // Mention ID we don't recognise (LID not exposed yet) but a
+            // bot command straight after it — that is unmistakably for us.
+            /^@\d{7,}\s+\/?(markets|list|help|rooms|balance|create room|create market|join room|yes|no)\b/i.test(text);
+          // One line per group message so Render Logs show whether the bot
+          // heard it and why it did or didn't answer — no more guessing.
+          console.log(
+            `group msg tagged=${tagged} mentioned=${mentioned.join(",") || "-"} bot=${[...botUsers].join(",") || "-"}`,
+          );
           if (!tagged) continue;
           text = text
             .replace(/@unipred\b/gi, "")
+            .replace(/^unipred\b/i, "")
             .replace(/^\/trade\b/i, "")
             .replace(/@\d{7,}/g, "")
+            .trim()
+            .replace(/^\//, "")
             .trim();
           if (!text) text = "help";
         }
@@ -120,7 +138,7 @@ async function start() {
         }
 
         const now = Date.now();
-        if (now - (lastReplyAt.get(phone) || 0) < 2000) continue;
+        if (now - (lastReplyAt.get(phone) || 0) < 5000) continue;
         lastReplyAt.set(phone, now);
 
         const reply = await askApi(phone, text, msg.key.id, isGroup);
