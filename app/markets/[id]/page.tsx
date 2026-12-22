@@ -11,6 +11,7 @@ import { ResultCardShare } from "@/components/ResultCardShare";
 import { ShareButton } from "@/components/ShareButton";
 import { Sparkline } from "@/components/Sparkline";
 import { TradeBox } from "@/components/TradeBox";
+import { OnchainPanel } from "@/components/OnchainPanel";
 import { getRequestTime } from "@/lib/time";
 import { getViewer } from "@/lib/auth";
 import { marketProbYes, payoutIfWins, positionValue, settledResult, summarizeBets, type Settled } from "@/lib/pool";
@@ -352,7 +353,7 @@ export default async function MarketPage(props: PageProps<"/markets/[id]">) {
         </div>
 
         <aside className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <div className="lg:sticky lg:top-20">{sidePanel}</div>
+          <div className="space-y-4 lg:sticky lg:top-20">{sidePanel}<OnchainPanel /></div>
         </aside>
 
         <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2">
