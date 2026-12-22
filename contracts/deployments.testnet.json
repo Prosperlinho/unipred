@@ -1,0 +1,14 @@
+{
+  "chain": "Elysium testnet",
+  "chainId": 99801,
+  "rpc": "https://testnet-rpc.elysium.kinetiq.xyz",
+  "explorer": "https://elysium.kinetiq.xyz/testnet-explorer",
+  "deployer": "0xE3F8Df260dd8027f7226f8A3e1db94a487aA69aB",
+  "mockUsdc": "0xA228D19c9213cA9994322cDd7Ac2505E76c693a3",
+  "uniPredMarkets": "0x0e013479bf3B69ae03E3290D9D67D62BFb2632De",
+  "sponsorPrizePool": "0xf7a66De0189F1D418dc3FdC60f352Aee15DC5C89",
+  "demoMarketId": 1,
+  "demoMarketClosesAt": 1798550607,
+  "feeBps": 100,
+  "deployedAt": "2026-12-22T13:23:33.612Z"
+}

@@ -59,16 +59,25 @@ official faucet `testnet.elysium.kinetiq.xyz/faucet` (bot wall / wallet
 connect), Quicknode `faucet.quicknode.com/elysium` (needs mainnet balance),
 `faucet.zalalena.com/elysium` (0.0001 HYPE/claim, captcha, 60-min cooldown).
 
-Once the deployer holds ≥0.001 testnet HYPE:
+**Deployed 2026-12-22.** Funding route that worked: 0.0005 testnet HYPE sent
+to the deployer on HyperEVM testnet (998), then 0.00048 bridged 1:1 to
+Elysium testnet via `depositEth()` on the testnet Inbox
+`0x11178Df40CBf87a4343f4B3F8B09B366ceFA8Ec0` on HyperEVM testnet (derived
+onchain from the testnet SequencerInbox `0xb5B1a0AebfFeF819Ec3F8c39a17b5C4E70A001E3`
+→ rollup → inbox; bridge matched, not paused). Bridge tx
+`0xd4cbef7283725b56d707c92187da6f6d61a703d162f149aab7485a8abb6b93ad`,
+landed in ~1 minute.
 
-```bash
-cd contracts && npm run deploy:testnet
-```
+| Contract | Elysium testnet address |
+|---|---|
+| UniPredMarkets | `0x0e013479bf3B69ae03E3290D9D67D62BFb2632De` |
+| MockUSDC | `0xA228D19c9213cA9994322cDd7Ac2505E76c693a3` |
+| SponsorPrizePool | `0xf7a66De0189F1D418dc3FdC60f352Aee15DC5C89` |
 
-This deploys MockUSDC + UniPredMarkets (1% fee) + SponsorPrizePool, seeds a
-demo NELFUND market (1,000 mock USDC, 7 days) and a 500 mock-USDC prize-pool
-deposit, and writes `contracts/deployments.testnet.json`. The script refuses
-any chain other than 99801.
+Demo market #1 seeded: "Will NELFUND pay student upkeep this month?"
+(1,000 mock USDC house liquidity, 7 days) + 500 mock-USDC prize-pool deposit.
+Full record: `contracts/deployments.testnet.json`. Redeploy:
+`cd contracts && npm run deploy:testnet` (script refuses any chain but 99801).
 
 ## Frontend
 
@@ -84,12 +93,11 @@ any chain other than 99801.
 
 Vercel env (after deploy, then redeploy):
 
+Addresses are baked into `lib/elysium.ts` as defaults, so the only Vercel
+env needed to show the panel is:
+
 ```env
 NEXT_PUBLIC_ONCHAIN=1
-NEXT_PUBLIC_ELYSIUM_MARKETS=0x...
-NEXT_PUBLIC_ELYSIUM_MOCK_USDC=0x...
-NEXT_PUBLIC_ELYSIUM_PRIZE_POOL=0x...
-NEXT_PUBLIC_ELYSIUM_DEMO_MARKET_ID=1
 ```
 
 ## Gas sponsorship plan

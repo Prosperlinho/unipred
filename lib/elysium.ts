@@ -28,11 +28,11 @@ export const ELYSIUM_MAINNET = {
 
 export const onchainEnabled = process.env.NEXT_PUBLIC_ONCHAIN === "1";
 
-/** Testnet contract addresses, set in Vercel after deploy (docs/ONCHAIN.md). */
+/** Testnet contracts deployed 2026-12-22 (docs/ONCHAIN.md); env can override. */
 export const onchainContracts = {
-  markets: process.env.NEXT_PUBLIC_ELYSIUM_MARKETS ?? "",
-  mockUsdc: process.env.NEXT_PUBLIC_ELYSIUM_MOCK_USDC ?? "",
-  prizePool: process.env.NEXT_PUBLIC_ELYSIUM_PRIZE_POOL ?? "",
+  markets: process.env.NEXT_PUBLIC_ELYSIUM_MARKETS ?? "0x0e013479bf3B69ae03E3290D9D67D62BFb2632De",
+  mockUsdc: process.env.NEXT_PUBLIC_ELYSIUM_MOCK_USDC ?? "0xA228D19c9213cA9994322cDd7Ac2505E76c693a3",
+  prizePool: process.env.NEXT_PUBLIC_ELYSIUM_PRIZE_POOL ?? "0xf7a66De0189F1D418dc3FdC60f352Aee15DC5C89",
   demoMarketId: Number(process.env.NEXT_PUBLIC_ELYSIUM_DEMO_MARKET_ID ?? "1"),
 };
 
