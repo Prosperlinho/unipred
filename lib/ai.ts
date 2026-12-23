@@ -391,7 +391,7 @@ ${markets.map((m) => `- ${m.code}: ${m.question} (YES ${m.yesPercent}%)`).join("
 Return ONLY JSON: {"action":"trade"|"markets"|"balance"|"create_market"|"leaderboard"|"info"|"rooms"|"help"|"ask"|"none","code":"","outcome":"YES"|"NO"|"","amount_naira":0,"question":"","room":"","minutes":0,"confidence":0,"reply":""}
 
 Rules:
-- "markets" = show/list open markets. "balance" = my balance/money. "leaderboard" = who is winning/top traders (room = room name/code if named). "info" = what is UniPred. "rooms" = my rooms. "help" = how do I use this.
+- "markets" = show/list open markets (room = room name/code if named, e.g. "show me kingsmen markets" -> action "markets", room "kingsmen"). "balance" = my balance/money. "leaderboard" = who is winning/top traders (room = room name/code if named). "info" = what is UniPred. "rooms" = my rooms. "help" = how do I use this.
 - "create_market" ONLY when they clearly ask to create/start a market: question = their market question, minutes = duration they named (30m=30, 6h=360, 3d=4320, 1w=10080, default 0), room = room name if named.
 - "trade" ONLY when the member clearly instructs a bet AND names an amount AND the market + side are identifiable. Slang counts: "put 2k", "1.5k on Stephenie", "she go win, 500" (side = YES if they back the question happening, NO if against). 2k = 2000, 500 = 500 naira.
 - Never invent an amount, market or side. If amount, market or side is missing or two markets fit equally, action "ask" and reply asks the one missing thing, naming the likely market code.

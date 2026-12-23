@@ -25,13 +25,41 @@ export async function POST(req: Request) {
   const reply = (t: string) => Response.json({ reply: t });
   const silent = () => Response.json({ reply: null });
   const RULES = "Just reply to my message or tag me and talk normal:\n• \"show markets\"\n• Reply to a market card: \"buy yes 5000\"\n• \"create market: will NELFUND pay Friday? 3d\"\n• \"who is winning?\" · \"my rooms\"\n• DM me \"balance\" (balances stay private)\n\n⚠️ Tagged/reply trade talk trades immediately, no confirmation.\n(! commands still work as backup: !markets, !trade yes CODE 500)";
+  const baseCode = (question: string) =>
+    question.replace(/[^a-z0-9 ]/gi, "").split(" ").filter((w) => w.length > 2).slice(0, 2).map((w) => w.slice(0, 3)).join("").toUpperCase().slice(0, 6) || "MKT";
   const codeOf = (m: { code?: string | null; question: string }) =>
-    (m.code || m.question.replace(/[^a-z0-9 ]/gi, "").split(" ").filter((w) => w.length > 2).slice(0, 2).map((w) => w.slice(0, 3)).join("")).toUpperCase().slice(0, 8);
+    (m.code || baseCode(m.question)).toUpperCase().slice(0, 8);
   const when = (iso: string) => new Date(iso).toLocaleString("en-NG", { timeZone: "Africa/Lagos", weekday: "short", hour: "numeric", minute: "2-digit" });
-  const card = (m: MarketRow) => {
+  // AMM markets never touch stake_yes/no_kobo (buy_shares moves pool_yes/
+  // pool_no shares and volume_kobo), so stake-based cards showed every AMM
+  // market at 50/50 with "Pool ₦0" even after trades. Price AMM from the
+  // share pools — P(YES) = pool_no / (pool_yes + pool_no), as in lib/amm.ts
+  // — and label the money line as traded volume, not a pot.
+  const yesPct = (m: MarketRow) => {
+    if (m.engine === "amm") {
+      const total = Number(m.pool_yes) + Number(m.pool_no);
+      return total > 0 ? Math.round((Number(m.pool_no) / total) * 100) : 50;
+    }
     const total = Number(m.stake_yes_kobo) + Number(m.stake_no_kobo);
-    const yes = total > 0 ? Math.round((Number(m.stake_yes_kobo) / total) * 100) : 50;
-    return `🏆 #${codeOf(m)}${m.roomName ? ` · ${m.roomName}` : ""}\n${m.question}\n\nYES ${yes}% · NO ${100 - yes}%\n⏰ Closes ${when(m.closes_at)}\n💰 Pool ₦${Math.round(total / 100).toLocaleString()} · ${m.traders ?? 0} traders\n\n↩️ Reply to trade: "buy yes 5000"`;
+    return total > 0 ? Math.round((Number(m.stake_yes_kobo) / total) * 100) : 50;
+  };
+  const yesAfterPct = (m: MarketRow, outcome: string, amountNaira: number) => {
+    if (m.engine === "amm" && Number(m.pool_yes) > 0 && Number(m.pool_no) > 0) {
+      const sets = (amountNaira * 100) / 10_000; // ₦100 mints one set, fee ignored for display
+      const k = Number(m.pool_yes) * Number(m.pool_no);
+      const yes = outcome === "YES" ? k / (Number(m.pool_no) + sets) : Number(m.pool_yes) + sets;
+      const no = outcome === "YES" ? Number(m.pool_no) + sets : k / (Number(m.pool_yes) + sets);
+      return Math.round((no / (yes + no)) * 100);
+    }
+    const total = Number(m.stake_yes_kobo) + Number(m.stake_no_kobo) + amountNaira * 100;
+    return total > 0 ? Math.round(((Number(m.stake_yes_kobo) + (outcome === "YES" ? amountNaira * 100 : 0)) / total) * 100) : 50;
+  };
+  const card = (m: MarketRow) => {
+    const yes = yesPct(m);
+    const money = m.engine === "amm"
+      ? `💰 Traded ₦${Math.round(Number(m.volume_kobo ?? 0) / 100).toLocaleString()} · ${m.traders ?? 0} traders`
+      : `💰 Pool ₦${Math.round((Number(m.stake_yes_kobo) + Number(m.stake_no_kobo)) / 100).toLocaleString()} · ${m.traders ?? 0} traders`;
+    return `🏆 #${codeOf(m)}${m.roomName ? ` · ${m.roomName}` : ""}\n${m.question}\n\nYES ${yes}% · NO ${100 - yes}%\n⏰ Closes ${when(m.closes_at)}\n${money}\n\n↩️ Reply to trade: "buy yes 5000"`;
   };
 
   // Group messages reach here only two ways (bot/bot.mjs enforces it):
@@ -54,13 +82,38 @@ export async function POST(req: Request) {
   // first (same numbers for everyone), then the sender's own room markets,
   // labelled with the room name.
   const { data: senderLink } = await admin.from("whatsapp_links").select("user_id").eq("phone", cleanPhone).maybeSingle();
-  type MarketRow = { id: string; question: string; stake_yes_kobo: number; stake_no_kobo: number; closes_at: string; room_id: string | null; code: string | null; traders: number | null; roomName?: string };
+  type MarketRow = { id: string; question: string; stake_yes_kobo: number; stake_no_kobo: number; closes_at: string; room_id: string | null; code: string | null; traders: number | null; engine: string | null; pool_yes: number | null; pool_no: number | null; volume_kobo: number | null; roomName?: string };
+  const MARKET_COLS = "id,question,stake_yes_kobo,stake_no_kobo,closes_at,room_id,code,traders,engine,pool_yes,pool_no,volume_kobo";
+  // Main markets created on the web/admin/AI paths have code = null, so the
+  // question-derived fallback collided ("Will Bitcoin…" twice = #WILBIT
+  // twice) and a reply/trade by code could hit the wrong market. Assign a
+  // stored unique code (base + id suffix) the first time such a market is
+  // listed; the unique index on upper(code) arbitrates races. Migration
+  // 0038 backfills + assigns on insert so this becomes a no-op.
+  const ensureCodes = async (list: MarketRow[]): Promise<MarketRow[]> => {
+    const seen = new Set<string>();
+    for (const m of list) {
+      if (m.code && !seen.has(m.code.toUpperCase())) { seen.add(m.code.toUpperCase()); continue; }
+      const base = baseCode(m.question);
+      const hex = m.id.replace(/[^a-z0-9]/gi, "").toUpperCase();
+      const candidates = [0, 2, 4, 6, 8].map((i) => (base + hex.slice(i, i + 2)).slice(0, 8));
+      candidates.push((base + Math.floor(10 + Math.random() * 90)).slice(0, 8));
+      for (const candidate of candidates) {
+        if (seen.has(candidate)) continue;
+        const { error } = await admin.from("markets").update({ code: candidate }).eq("id", m.id).is("code", null);
+        if (!error) { m.code = candidate; seen.add(candidate); break; }
+      }
+      if (!m.code) m.code = candidates[0];
+      seen.add(m.code.toUpperCase());
+    }
+    return list;
+  };
   // Load the market list only for commands that need it (!markets / trade).
   // Loading it for every command added several DB round trips to !balance,
   // !room, link and help — that is most of the reply lag when many members
   // call the bot at once.
   const loadList = async (): Promise<MarketRow[]> => {
-    const { data: markets } = await admin.from("markets").select("id,question,stake_yes_kobo,stake_no_kobo,closes_at,room_id,code,traders")
+    const { data: markets } = await admin.from("markets").select(MARKET_COLS)
       .eq("status", "open").is("room_id", null).gt("closes_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(8);
       const list: MarketRow[] = [...(markets ?? [])];
     if (senderLink) {
@@ -68,7 +121,7 @@ export async function POST(req: Request) {
       const roomIds = (mem ?? []).map((r) => r.room_id);
       if (roomIds.length) {
         const [{ data: roomMarkets }, { data: roomRows }] = await Promise.all([
-          admin.from("markets").select("id,question,stake_yes_kobo,stake_no_kobo,closes_at,room_id,code,traders")
+          admin.from("markets").select(MARKET_COLS)
             .eq("status", "open").in("room_id", roomIds).gt("closes_at", new Date().toISOString())
             .order("created_at", { ascending: false }).limit(8),
           admin.from("rooms").select("id,name").in("id", roomIds),
@@ -78,7 +131,35 @@ export async function POST(req: Request) {
       }
     }
 
-    return list;
+    return ensureCodes(list);
+  };
+
+  // Resolve a room the sender belongs to, by invite code or exact name.
+  // Members-only: a room the sender is not in is never listed or leaked.
+  // Duplicate names ask for the invite code instead of guessing.
+  const resolveRoom = async (wantedRaw: string) => {
+    const wanted = wantedRaw.trim().replace(/^#/, "");
+    const { data: mem } = await admin.from("room_members").select("room_id").eq("user_id", senderLink!.user_id).limit(20);
+    const ids = (mem ?? []).map((r) => r.room_id);
+    const { data: rms } = ids.length ? await admin.from("rooms").select("id,name,invite_code").in("id", ids) : { data: [] };
+    const byCode = (rms ?? []).find((r) => r.invite_code.toUpperCase() === wanted.toUpperCase());
+    if (byCode) return { room: byCode };
+    const byName = (rms ?? []).filter((r) => r.name.toLowerCase() === wanted.toLowerCase());
+    if (byName.length === 1) return { room: byName[0] };
+    if (byName.length > 1)
+      return { error: `Two rooms named ${wanted} — use the code:\n` + byName.map((r) => `"show #${r.invite_code} markets"`).join("\n") };
+    return { error: `No room “${wanted}” among yours. Reply "my rooms" to see them.` };
+  };
+  const roomMarketsReply = async (wanted: string) => {
+    const { room, error } = await resolveRoom(wanted);
+    if (!room) return reply(error!);
+    const { data } = await admin.from("markets").select(MARKET_COLS)
+      .eq("status", "open").eq("room_id", room.id).gt("closes_at", new Date().toISOString())
+      .order("created_at", { ascending: false }).limit(8);
+    const list = await ensureCodes((data ?? []).map((m) => ({ ...m, roomName: room.name })));
+    return reply(list.length
+      ? `🏠 ${room.name} MARKETS\n\n` + list.map((m) => card(m)).join("\n\n")
+      : `🏠 ${room.name} — no open markets yet. Reply: "create market in ${room.name}: will ...? 3d"`);
   };
 
   if (bang && !msg) return is_group && !senderLink ? silent() : reply(RULES);
@@ -127,14 +208,23 @@ export async function POST(req: Request) {
   // market must be in the sender's own list (main + rooms they belong to,
   // so room trades stay members-only), amount must literally appear in
   // their message, and low confidence asks instead of guessing with money.
-  if (!bang && !/^(markets|list|help|balance|rooms|info|leaderboard(\s+.*)?|room (create|join)\s+.*|create room\s+.*|join room\s+.*|market\s+.*|create market\s+.*|trade\s+.*)$/i.test(msg)) {
+  // "Show me kingsmen markets" must show that room's markets only — the
+  // agent used to drop the room name and list main markets. Deterministic
+  // rewrite to the canonical "markets <room>" before the agent sees it;
+  // also covers "markets in kingsmen", "kingsmen markets", "!markets kingsmen".
+  const roomMarketsAsk = msg.match(/^(?:show|list|see|open)\s+(?:me\s+)?(?:the\s+)?(.+?)\s+markets?[.!?]*$/i)
+    || msg.match(/^(?:show|list|see|open)\s+(?:me\s+)?markets?\s+(?:in|for)\s+(.+?)[.!?]*$/i)
+    || msg.match(/^([a-z0-9][a-z0-9 ]{1,40}?)\s+markets?[.!?]*$/i);
+  if (roomMarketsAsk && !/^(open|all|main|general|the|show|list|create|trade|buy|sell|new|a|an)$/i.test(roomMarketsAsk[1].trim()))
+    msg = `markets ${roomMarketsAsk[1].trim()}`;
+  else if (/^(?:show|list|see|open)\s+(?:me\s+)?(?:the\s+)?(?:open\s+)?markets?[.!?]*$/i.test(msg))
+    msg = "markets";
+
+  if (!bang && !/^(markets(\s+.*)?|list|help|balance|rooms|info|leaderboard(\s+.*)?|room (create|join)\s+.*|create room\s+.*|join room\s+.*|market\s+.*|create market\s+.*|trade\s+.*)$/i.test(msg)) {
     const list = await loadList();
     let intent;
     try {
-      intent = await parseWhatsAppAgent(msg, list.map((m) => {
-        const total = Number(m.stake_yes_kobo) + Number(m.stake_no_kobo);
-        return { code: codeOf(m), question: m.question, yesPercent: total > 0 ? Math.round((Number(m.stake_yes_kobo) / total) * 100) : 50 };
-      }), quotedCode);
+      intent = await parseWhatsAppAgent(msg, list.map((m) => ({ code: codeOf(m), question: m.question, yesPercent: yesPct(m) })), quotedCode);
     } catch {
       return reply("Agent is slow right now — reply to a market card \"buy yes 5000\", or use backup !trade yes CODE 500");
     }
@@ -151,7 +241,8 @@ export async function POST(req: Request) {
         const mins = Math.min(10080, Math.max(30, intent.minutes || 1440));
         msg = `market ${intent.room ? `in ${intent.room} : ` : ""}${intent.question} ${mins}m`;
       } else if (intent.action === "leaderboard") msg = `leaderboard${intent.room ? " " + intent.room : ""}`;
-      else msg = intent.action; // markets | balance | rooms | info | help
+      else if (intent.action === "markets") msg = `markets${intent.room ? " " + intent.room : ""}`;
+      else msg = intent.action; // balance | rooms | info | help
     } else {
     const market = list.find((x) => codeOf(x) === (intent.code || quotedCode));
     // Amount must be written by the member: 2000, 2,000, 2k or 1.5k.
@@ -168,18 +259,19 @@ export async function POST(req: Request) {
     });
     if (error) return reply(`❌ ${error.message}`);
     void data;
-    const totalAfter = Number(market.stake_yes_kobo) + Number(market.stake_no_kobo) + intent.amountNaira * 100;
-    const yesAfter = Math.round(((Number(market.stake_yes_kobo) + (intent.outcome === "YES" ? intent.amountNaira * 100 : 0)) / totalAfter) * 100);
+    const yesAfter = yesAfterPct(market, intent.outcome, intent.amountNaira);
     // Group confirmation never shows balance.
     return reply(`✅ ${intent.outcome} ₦${intent.amountNaira.toLocaleString()} on #${codeOf(market)} · YES now ${yesAfter}%`);
     }
   }
 
   if (/^help$/i.test(msg)) return reply(RULES);
-  if (/^(markets|list)$/i.test(msg)) {
+  const marketsCmd = msg.match(/^(?:markets|list)(?:\s+(?:in\s+)?(.+))?$/i);
+  if (marketsCmd) {
     const now = Date.now();
     if (now - (lastMarketsAt.get(cleanPhone) || 0) < 5000) return silent();
     lastMarketsAt.set(cleanPhone, now);
+    if (marketsCmd[1]?.trim()) return roomMarketsReply(marketsCmd[1].trim());
     const list = await loadList();
     return reply(list.length ? "📊 OPEN MARKETS\n\n" + list.map((m) => card(m)).join("\n\n") : "No open markets right now. Reply: \"create market: will ...? 3d\"");
   }
@@ -244,7 +336,7 @@ export async function POST(req: Request) {
       }
     }
     const closes = new Date(Date.now() + minutes * 60_000).toISOString();
-    return reply(card({ id: marketId ?? "", question: q, stake_yes_kobo: 0, stake_no_kobo: 0, closes_at: closes, room_id: room.id, code, traders: 0, roomName: room.name } as MarketRow));
+    return reply(card({ id: marketId ?? "", question: q, stake_yes_kobo: 0, stake_no_kobo: 0, closes_at: closes, room_id: room.id, code, traders: 0, engine: "amm", pool_yes: 0, pool_no: 0, volume_kobo: 0, roomName: room.name } as MarketRow));
   }
 
   const lb = msg.match(/^leaderboard(?:\s+#?(.+))?$/i);
@@ -317,8 +409,7 @@ export async function POST(req: Request) {
   });
   if (error) return reply(`❌ ${error.message}`);
   const bal = Number((data as { balance_kobo?: number })?.balance_kobo ?? 0) / 100;
-  const totalAfter = Number(market.stake_yes_kobo) + Number(market.stake_no_kobo) + amount * 100;
-  const yesAfter = Math.round(((Number(market.stake_yes_kobo) + (outcome === "YES" ? amount * 100 : 0)) / totalAfter) * 100);
+  const yesAfter = yesAfterPct(market, outcome, amount);
   return reply(is_group
     ? `✅ ${outcome} ₦${amount.toLocaleString()} on #${codeOf(market)} · YES now ${yesAfter}%`
     : `✅ ${outcome} ₦${amount.toLocaleString()} on #${codeOf(market)} · YES now ${yesAfter}%\nBalance: ₦${bal.toLocaleString()}`);
