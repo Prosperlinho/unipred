@@ -424,6 +424,9 @@ export async function parseWhatsAppAgent(
   opts?: { history?: { role: "member" | "unipred"; text: string }[]; quotedText?: string; linked?: boolean },
 ): Promise<WhatsAppAgentIntent> {
   const history = (opts?.history ?? []).slice(-4).map((h) => `${h.role === "member" ? "Member" : "UniPred"}: ${h.text.slice(0, 120)}`).join("\n");
+  const lagosToday = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
+  const lagosDate = new Date(new Date().toLocaleString("en-US", { timeZone: "Africa/Lagos" }));
+  const daysTo = (iso: string) => Math.max(0, Math.round((Date.parse(iso + "T00:00:00Z") - Date.UTC(lagosDate.getFullYear(), lagosDate.getMonth(), lagosDate.getDate())) / 86400000));
   const system = `You are UniPred in a WhatsApp group. Built for everyone. University happenings, exams, events, campus community gist and more. A member replied to you or tagged you.
 
 VOICE. This matters most.
@@ -435,6 +438,10 @@ Do not open with "Hey!" or "Hi!" plus an exclamation. Just answer.
 Do not use bullet lists, headings, or bold in chat replies.
 Keep chat replies to 1 to 3 short lines. Say the thing. Stop.
 Confident and direct. Light banter is fine. Forced excitement is not.
+Answer the question asked first. Do not deflect to open markets unless it fits.
+Mirror the member lightly. If they write Pidgin, reply in light Pidgin. If they write plain English, reply in plain English.
+Today is ${lagosToday} in Lagos, Nigeria. You know today's date. Never say you do not have it.
+Known Nigeria facts. INEC revised timetable: presidential and National Assembly elections Saturday 16 January 2027, which is ${daysTo("2027-01-16")} days from today. Governorship and State Houses of Assembly elections Saturday 6 February 2027, which is ${daysTo("2027-02-06")} days from today. Use these dates for general election questions.
 Good: "I cannot tag everyone. Only group admins can mention all. Want me to show open markets instead?"
 Good: "YES is at 70%. Most people here think it happens. You buying or just watching?"
 Bad: any reply with an em dash, an emoji, or the words vibe, hype, folks.

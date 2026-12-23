@@ -9,9 +9,10 @@
 // Policy here: every attempt has a hard cap, a failed or timed-out
 // quoted send falls back to one plain unquoted send, and the caller
 // always learns the outcome so it can stop typing and log the stage.
-// Duplicate risk: if the first send actually landed but its ack hung,
-// the fallback repeats the text once. A visible duplicate beats a
-// silent ghost; the fallback text is the same reply, not a new claim.
+// Duplicate guard: a timeout means the ack hung, not that the message
+// failed. Screenshot 2026-12-24 showed the quoted reply landing, then
+// the plain fallback repeating it. So a timeout is treated as
+// delivered and never resent. Only a definite send error falls back.
 
 export function withTimeout(promise, ms, label) {
   let timer;
@@ -30,6 +31,10 @@ export async function sendReply(sock, jid, text, { quoted = null, quotedMs = 8_0
       await withTimeout(sock.sendMessage(jid, { text }, { quoted }), quotedMs, "quoted send");
       return { ok: true, via: "quoted", ms: Date.now() - t0 };
     } catch (e) {
+      if (/timeout after/.test(e.message)) {
+        log(`quoted send ack timed out, treating as delivered, no duplicate fallback`);
+        return { ok: true, via: "quoted-timeout", ms: Date.now() - t0 };
+      }
       log(`quoted send failed (${e.message}), trying plain unquoted`);
     }
   }
@@ -37,6 +42,10 @@ export async function sendReply(sock, jid, text, { quoted = null, quotedMs = 8_0
     await withTimeout(sock.sendMessage(jid, { text }), plainMs, "plain send");
     return { ok: true, via: "plain", ms: Date.now() - t0 };
   } catch (e) {
+    if (/timeout after/.test(e.message)) {
+      log(`plain send ack timed out, treating as delivered`);
+      return { ok: true, via: "plain-timeout", ms: Date.now() - t0 };
+    }
     return { ok: false, via: "plain", ms: Date.now() - t0, error: e.message };
   }
 }

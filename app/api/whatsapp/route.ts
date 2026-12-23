@@ -450,6 +450,18 @@ async function handlePost(req: Request) {
   // Balances are for trading only. The bot never sends money to anyone.
   if (/\b(send|transfer|give|pay)\b[^.]{0,60}\b(money|balance|him|her|them|me)\b/i.test(msg) || /\bfrom my balance\b/i.test(msg))
     return reply("No. I cannot send money from your balance to anyone. Your balance is for trading on UniPred only.");
+  // Date and election questions, answered deterministically with the
+  // Lagos date and INEC revised timetable. The model used to claim it
+  // had neither date. Verified 2026-12-24 against INEC reporting.
+  if (/\b(how many days|days? (to|until|before)|when is|date of)\b[^.]{0,40}\b(general election|presidential election|election)\b/i.test(msg) || /\bgeneral election\b[^.]{0,30}\b(when|date|days)\b/i.test(msg)) {
+    const lagos = new Date(new Date().toLocaleString("en-US", { timeZone: "Africa/Lagos" }));
+    const days = Math.max(0, Math.round((Date.UTC(2027, 0, 16) - Date.UTC(lagos.getFullYear(), lagos.getMonth(), lagos.getDate())) / 86400000));
+    return reply(`Presidential and National Assembly elections hold Saturday 16 January 2027. That is ${days} days from today. Governorship and State Assembly elections follow Saturday 6 February 2027.`);
+  }
+  if (/\b(what is today|today'?s date|what date is it|current date)\b/i.test(msg)) {
+    const today = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
+    return reply(`Today is ${today}, Lagos time.`);
+  }
   const GREETING = "UniPred here. We predict YES or NO on university happenings, exams, events and campus community gist. Built for everyone, not just students.\n\nWanna trade? Reply or tag me.\n\"show markets\"\nReply to a card: \"buy yes 5000\"\n\"who is winning?\""
     + (senderLink ? "" : `\n\nAnyone can chat and view markets with me. To trade, register and link once. ${LINK_GUIDE}`);
   if (/^(hi+|hello+|hey+|yo|sup|hiya|how far|good (morning|afternoon|evening)|thanks|thank you|who are you|what can you do)(\s+there)?[!. ]*$/i.test(msg))

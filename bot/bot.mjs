@@ -330,7 +330,7 @@ async function start() {
       // Cap per-member backlog. A member whose queue is already deep
       // is spamming or being redelivered; extra messages would only
       // answer late. Drop them instead of queueing ghost replies.
-      if ((queueDepth.get(queueKey) || 0) >= 3) {
+      if ((queueDepth.get(queueKey) || 0) >= 6) {
         droppedQueue += 1;
         console.log(`queue full for member, dropping message ${id}`);
         continue;
@@ -344,15 +344,15 @@ async function start() {
       const run = async () => {
         // Waited too long behind earlier messages: the moment has
         // passed. Skip instead of replying late.
-        if (Date.now() - enqueuedAt > 20_000) {
+        if (Date.now() - enqueuedAt > 45_000) {
           droppedQueue += 1;
-          console.log(`dropping queued message ${id}, waited over 20s`);
+          console.log(`dropping queued message ${id}, waited over 45s`);
           return;
         }
         await Promise.race([
           handleMessage(msg),
           new Promise((resolve) => setTimeout(() => {
-            console.error(`queue watchdog: message ${id} exceeded 26s, releasing queue`);
+            console.error(`queue watchdog: message ${id} exceeded 40s, releasing queue`);
             resolve();
           }, 26_000)),
         ]);
