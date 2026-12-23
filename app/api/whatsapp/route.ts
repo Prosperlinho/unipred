@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseWhatsAppAgent } from "@/lib/ai";
 import { env } from "@/lib/env";
+import { researchTopic } from "@/lib/news";
 import { deterministicWhatsAppIntent, matchRoom, normalizeRoomName, parseClearTrade, parsePendingFollowUp, quotedQuestionCode } from "@/lib/whatsappParse";
 
 // 5s markets cooldown, best-effort per server instance (bot also enforces).
@@ -13,10 +14,12 @@ const lastMarketsAt = new Map<string, number>();
 // and if a DB write fails. 10-minute expiry either way.
 type PendingIntent = { user_id: string; market_id: string | null; code: string | null; outcome: "YES" | "NO" | null; amount_naira: number | null; expires_at: string };
 const pendingMemory = new Map<string, PendingIntent>();
-// Short conversation memory per member + chat (last 6 turns, 30 min).
-// In-memory best-effort: a cold server instance simply starts fresh,
-// which only loses banter context, never money state.
+// Conversation memory per member + chat (last 12 turns, 6 hours) and
+// per group (last 8 exchanges, 2 hours). In-memory best-effort: a cold
+// server instance starts fresh, which only loses context, never money.
 const chatMemory = new Map<string, { at: number; turns: { role: "member" | "unipred"; text: string }[] }>();
+const groupMemory = new Map<string, { at: number; turns: { role: "member" | "unipred"; text: string }[] }>();
+let newsCache: { at: number; key: string; headlines: string[] } | null = null;
 // Short-TTL caches. Every DB round trip is felt in the group, so the
 // sender link (60s), main market list (15s) and weekly leaderboard
 // (30s) are reused across warm invocations. Money paths stay fresh:
@@ -88,15 +91,44 @@ async function handlePost(req: Request) {
   const pendingKey = `${cleanPhone}|${chatKey}`;
   const remember = (memberText: string, botText: string) => {
     const cur = chatMemory.get(pendingKey);
-    const turns = [...(cur && Date.now() - cur.at < 30 * 60_000 ? cur.turns : []),
+    const turns = [...(cur && Date.now() - cur.at < 6 * 60 * 60_000 ? cur.turns : []),
       { role: "member" as const, text: memberText.slice(0, 240) },
-      { role: "unipred" as const, text: botText.slice(0, 240) }].slice(-6);
+      { role: "unipred" as const, text: botText.slice(0, 240) }].slice(-12);
     chatMemory.set(pendingKey, { at: Date.now(), turns });
     if (chatMemory.size > 500) chatMemory.delete(chatMemory.keys().next().value as string);
+    if (is_group) {
+      const g = groupMemory.get(chatKey);
+      const gTurns = [...(g && Date.now() - g.at < 2 * 60 * 60_000 ? g.turns : []),
+        { role: "member" as const, text: memberText.slice(0, 160) },
+        { role: "unipred" as const, text: botText.slice(0, 200) }].slice(-16);
+      groupMemory.set(chatKey, { at: Date.now(), turns: gTurns });
+      if (groupMemory.size > 200) groupMemory.delete(groupMemory.keys().next().value as string);
+    }
   };
   const history = () => {
     const cur = chatMemory.get(pendingKey);
-    return cur && Date.now() - cur.at < 30 * 60_000 ? cur.turns : [];
+    return cur && Date.now() - cur.at < 6 * 60 * 60_000 ? cur.turns : [];
+  };
+  const groupHistory = () => {
+    if (!is_group) return [];
+    const cur = groupMemory.get(chatKey);
+    return cur && Date.now() - cur.at < 2 * 60 * 60_000 ? cur.turns : [];
+  };
+  // Fresh headlines only when the question needs them. Cached 10 min,
+  // raced at 2.5s so news can never make the bot ghost.
+  const freshNews = async (question: string): Promise<string[]> => {
+    if (!/\b(news|latest|gist|what happened|update|nelfund|asuu|university|campus|election|bitcoin|crypto|football|match)\b/i.test(question)) return [];
+    const key = question.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ").filter((w) => w.length > 3).slice(0, 5).join(" ");
+    if (newsCache && newsCache.key === key && Date.now() - newsCache.at < 10 * 60_000) return newsCache.headlines;
+    try {
+      const items = await Promise.race([
+        researchTopic(question, 5),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("news timeout")), 2500)),
+      ]);
+      const headlines = items.map((i) => `${i.title} (${i.feedName})`).slice(0, 5);
+      newsCache = { at: Date.now(), key, headlines };
+      return headlines;
+    } catch { return []; }
   };
   // Members naturally type "/create room ..." after tagging the bot.
   const rawMsg = String(text ?? "").trim();
@@ -287,7 +319,42 @@ async function handlePost(req: Request) {
   // Eight short rows beat sixteen long ones for speed and cost.
   const agentMarkets = (list: MarketRow[]) =>
     [...list].sort((a, b) => Number(codeOf(b) === quotedCode) - Number(codeOf(a) === quotedCode))
-      .slice(0, 6).map((m) => ({ code: codeOf(m), question: m.question.slice(0, 80), yesPercent: yesPct(m) }));
+      .slice(0, 6).map((m) => ({ code: codeOf(m), question: m.question.slice(0, 80), yesPercent: yesPct(m), closes: when(m.closes_at), traders: m.traders ?? 0, volumeNaira: Math.round(Number(m.volume_kobo ?? 0) / 100), room: m.roomName }));
+
+  // Smart tools, deterministic and free. Compare, recommend, payout and
+  // stake sizing answer from live prices without a model call, so they
+  // stay fast and protect Sonnet credits. Suggestions never guarantee.
+  const smartReply = (list: MarketRow[]): string | null => {
+    const mentioned = [...msg.toUpperCase().matchAll(/#?\b([A-Z][A-Z0-9]{2,9})\b/g)]
+      .map((x) => list.find((m) => codeOf(m) === x[1])).filter(Boolean) as MarketRow[];
+    const unique = [...new Map(mentioned.map((m) => [m.id, m])).values()];
+    const quoted = quotedCode ? list.find((m) => codeOf(m) === quotedCode) : undefined;
+    const describe = (m: MarketRow) => `#${codeOf(m)} YES ${yesPct(m)}%, ${m.traders ?? 0} traders, closes ${when(m.closes_at)}`;
+    if (/\b(compare|versus|vs|which is better|better market)\b/i.test(msg) && unique.length >= 2) {
+      const [a, b] = unique;
+      const active = (m: MarketRow) => (m.traders ?? 0) * 1000 + Number(m.volume_kobo ?? 0) / 100;
+      const stronger = active(a) >= active(b) ? a : b;
+      return `${describe(a)}.\n${describe(b)}.\n#${codeOf(stronger)} has the stronger crowd signal. Price near 50% is still uncertain, so stake small. No market here is a sure thing.`;
+    }
+    if (/\b(recommend|suggest|best value|which market should|what should i trade|where should i put)\b/i.test(msg) && list.length) {
+      const ranked = [...list].filter((m) => yesPct(m) >= 20 && yesPct(m) <= 80)
+        .sort((a, b) => ((b.traders ?? 0) - (a.traders ?? 0)) || (Number(b.volume_kobo ?? 0) - Number(a.volume_kobo ?? 0))).slice(0, 2);
+      const picks = ranked.length ? ranked : list.slice(0, 2);
+      return `Look at these first.\n${picks.map(describe).join("\n")}\nMore traders means stronger crowd signal, not a guarantee. Start small. Reply to a card with "buy yes 2000" only if you agree with the side.`;
+    }
+    const payout = msg.match(/\b(?:payout|how much (?:will|would) i (?:win|make|collect)|if i (?:put|stake|buy))\b[^.]{0,50}?(\d[\d,]*(?:\.\d+)?)\s*(k)?/i);
+    const target = unique[0] ?? quoted;
+    if (payout && target) {
+      const amount = Number(payout[1].replace(/,/g, "")) * (payout[2] ? 1000 : 1);
+      const side = /\bno\b/i.test(msg) ? "NO" : "YES";
+      const price = side === "YES" ? yesPct(target) : 100 - yesPct(target);
+      const win = price > 0 ? Math.round(amount / (price / 100)) : 0;
+      return `About ₦${win.toLocaleString()} if ${side} wins on #${codeOf(target)} at ${price}%. That is before fees and price movement. If ${side} loses, the ₦${amount.toLocaleString()} is gone.`;
+    }
+    if (/\b(how much should i (?:stake|put|trade)|stake size|risk management|all in)\b/i.test(msg))
+      return "Do not go all in. Start with money you can lose without pain. Many traders use 1% to 2% of balance per market. A 90% price can still lose.";
+    return null;
+  };
 
   // Resolve a room the sender belongs to, by invite code or name.
   // Members-only: a room the sender is not in is never listed or leaked.
@@ -527,8 +594,10 @@ async function handlePost(req: Request) {
     if (bang) return reply(`${RULES}\n\n${LINK_GUIDE}`);
     try {
       const list = await loadList();
+      const smart = smartReply(list);
+      if (smart) { remember(msg, smart); return reply(smart); }
       const intent = await parseWhatsAppAgent(msg, agentMarkets(list), quotedCode,
-        { history: history(), quotedText: String(quoted_text ?? ""), linked: false });
+        { history: history(), groupHistory: groupHistory(), news: await freshNews(msg), quotedText: String(quoted_text ?? ""), linked: false });
       mark("agent_unlinked");
       // The model only parses; every gate below is deterministic.
       if (intent.action === "markets")
@@ -578,6 +647,11 @@ async function handlePost(req: Request) {
     }
     if (/^(how does (this|it|unipred) work|how do i (trade|play|start))\??$/i.test(msg))
       return reply("Pick a market. Reply to its card with \"buy yes 5000\" or \"buy no 5000\". YES pays if it happens. NO pays if it does not. Reply \"show markets\" to start.");
+    {
+      const list = await loadList();
+      const smart = smartReply(list);
+      if (smart) { remember(msg, smart); return reply(smart); }
+    }
     const opinion = msg.match(/^(?:what do you think(?: about)?|your (?:take|view)(?: on)?|price of|how much is)\s+(?:the\s+)?#?([a-z0-9]{2,10})\s*(?:market)?\??$/i)
       || (quotedCode && /^(what do you think|your (take|view)|price\??|odds\??)$/i.test(msg) ? [msg, quotedCode] : null);
     if (opinion) {
@@ -596,7 +670,7 @@ async function handlePost(req: Request) {
     let intent;
     try {
       intent = await parseWhatsAppAgent(msg, agentMarkets(list), quotedCode,
-        { history: history(), quotedText: String(quoted_text ?? ""), linked: true });
+        { history: history(), groupHistory: groupHistory(), news: await freshNews(msg), quotedText: String(quoted_text ?? ""), linked: true });
       mark("agent_linked");
     } catch {
       return reply("I am slow right now. Reply to a market card with \"buy yes 5000\". Or use the backup. !trade yes CODE 500");
