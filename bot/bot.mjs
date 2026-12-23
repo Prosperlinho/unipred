@@ -35,11 +35,11 @@ function phoneOf(jid) {
   return jid.split("@")[0].split(":")[0].replace(/\D/g, "") || null;
 }
 
-async function askApi(phone, text, messageId, isGroup) {
+async function askApi(phone, text, messageId, isGroup, quotedText) {
   const res = await fetch(API, {
     method: "POST",
     headers: { "content-type": "application/json", "x-bot-secret": SECRET },
-    body: JSON.stringify({ phone, text, message_id: messageId, is_group: !!isGroup }),
+    body: JSON.stringify({ phone, text, message_id: messageId, is_group: !!isGroup, quoted_text: quotedText || "" }),
   });
   if (!res.ok) throw new Error(`API ${res.status}`);
   const data = await res.json();
@@ -85,6 +85,7 @@ async function start() {
         const remoteJid = msg.key.remoteJid || "";
         if (remoteJid === "status@broadcast" || remoteJid.endsWith("@newsletter")) continue;
         const isGroup = remoteJid.endsWith("@g.us");
+        let quotedText = "";
         let text = textOf(msg);
         if (!text) continue;
 
@@ -95,10 +96,16 @@ async function start() {
           // only the user part of every ID we have, and also accept the
           // "@<digits>" form in the text itself, so a tag can't slip past
           // on an ID-format mismatch and fail silently.
-          const mentioned = msg.message.extendedTextMessage?.contextInfo?.mentionedJid || [];
+          const ctx = msg.message.extendedTextMessage?.contextInfo || {};
+          const mentioned = ctx.mentionedJid || [];
+          // Reply-to-bot: quoted message authored by the bot (participant
+          // may be phone JID or LID — compare user parts like mentions).
+          const quotedMsg = ctx.quotedMessage;
+          quotedText = (quotedMsg?.conversation || quotedMsg?.extendedTextMessage?.text || "").slice(0, 1000);
           const userPart = (j) => String(j || "").split("@")[0].split(":")[0];
           const botUsers = new Set([sock.user?.id, sock.user?.lid].filter(Boolean).map(userPart));
-          const tagged =
+          const repliedToBot = !!quotedMsg && [ctx.participant, ctx.participantAlt].some((j) => j && botUsers.has(userPart(j)));
+          const tagged = repliedToBot ||
             mentioned.some((j) => botUsers.has(userPart(j))) ||
             [...botUsers].some((u) => u && text.includes("@" + u)) ||
             /@unipred\b/i.test(text) ||
@@ -110,7 +117,7 @@ async function start() {
           // One line per group message so Render Logs show whether the bot
           // heard it and why it did or didn't answer — no more guessing.
           console.log(
-            `group msg tagged=${tagged} mentioned=${mentioned.join(",") || "-"} bot=${[...botUsers].join(",") || "-"}`,
+            `group msg tagged=${tagged} replied=${repliedToBot} mentioned=${mentioned.join(",") || "-"} bot=${[...botUsers].join(",") || "-"}`,
           );
           if (!tagged && !/^!/.test(text.trim())) continue;
           text = text
@@ -137,12 +144,12 @@ async function start() {
         // 5s cooldown is ONLY for !markets spam — other commands must not
         // start the clock, or !trade then !markets gets silently dropped.
         const now = Date.now();
-        if (/^!markets\b/i.test(text)) {
+        if (/^!markets\b/i.test(text) || /^(show|list|see)?\s*(me\s+)?(the\s+)?markets\b/i.test(text)) {
           if (now - (lastReplyAt.get(phone) || 0) < 5000) continue;
           lastReplyAt.set(phone, now);
         }
 
-        const reply = await askApi(phone, text, msg.key.id, isGroup);
+        const reply = await askApi(phone, text, msg.key.id, isGroup, quotedText);
         if (reply) await sock.sendMessage(remoteJid, { text: reply }, { quoted: msg });
       } catch (e) {
         console.error("message error:", e.message);
@@ -177,7 +184,7 @@ http
       !SECRET
         ? "UniPred bot is missing WHATSAPP_BOT_SECRET. In Render: Environment → add WHATSAPP_BOT_SECRET (same value as in Vercel) → save and redeploy. Then refresh this page for the QR."
         : connected
-          ? "UniPred bot connected. Add this number to your group and send !markets in the group."
+          ? "UniPred bot connected. Add this number to your group; members reply to its messages or tag it and talk normal."
           : "UniPred bot starting. Refresh in a few seconds for the QR.",
     );
   })
