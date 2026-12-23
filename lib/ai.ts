@@ -94,9 +94,9 @@ async function requestModel(system: string, user: string, opts?: { maxTokens?: n
   });
 }
 
-async function callModel(system: string, user: string, opts?: { maxTokens?: number; timeoutMs?: number; attempts?: number }): Promise<Record<string, unknown>> {
-  if (!isAiConfigured) {
-    throw new Error("AI is not configured. Add AI_API_KEY (and optionally AI_BASE_URL / AI_MODEL) to the environment.");
+async function callOpenAiCompatible(system: string, user: string, opts?: { maxTokens?: number; timeoutMs?: number; attempts?: number }): Promise<Record<string, unknown>> {
+  if (!env.aiApiKey) {
+    throw new Error("AI is not configured. Add ANTHROPIC_API_KEY or AI_API_KEY to the environment.");
   }
 
   let lastError = "Could not reach the AI provider.";
@@ -139,6 +139,53 @@ async function callModel(system: string, user: string, opts?: { maxTokens?: numb
   }
 
   throw new Error(lastError);
+}
+
+/** Anthropic Messages API. Throws on any failure so caller can fall back. */
+async function callAnthropic(system: string, user: string, opts?: { maxTokens?: number; timeoutMs?: number }): Promise<Record<string, unknown>> {
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "x-api-key": env.anthropicApiKey,
+      "anthropic-version": "2023-06-01",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model: env.anthropicModel,
+      max_tokens: opts?.maxTokens ?? 1400,
+      temperature: 0.3,
+      system,
+      messages: [{ role: "user", content: user }],
+    }),
+    signal: AbortSignal.timeout(opts?.timeoutMs ?? 30_000),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`Anthropic request failed (${res.status})${body ? `: ${body.replace(/\s+/g, " ").slice(0, 180)}` : "."}`);
+  }
+  const json = (await res.json()) as { content?: Array<{ type?: string; text?: string }> };
+  const content = (json.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
+  if (!content) throw new Error("Anthropic returned an empty response.");
+  return extractJson(content);
+}
+
+/**
+ * Claude first when ANTHROPIC_API_KEY is set, Gemini/OpenAI-compatible
+ * (AI_*) fallback on any failure. Drafts stay review-first either way.
+ */
+async function callModel(system: string, user: string, opts?: { maxTokens?: number; timeoutMs?: number; attempts?: number }): Promise<Record<string, unknown>> {
+  if (!isAiConfigured) {
+    throw new Error("AI is not configured. Add ANTHROPIC_API_KEY or AI_API_KEY to the environment.");
+  }
+  if (env.anthropicApiKey) {
+    try {
+      return await callAnthropic(system, user, opts);
+    } catch (e) {
+      if (!env.aiApiKey) throw e;
+      // fall through to Gemini fallback
+    }
+  }
+  return callOpenAiCompatible(system, user, opts);
 }
 
 function text(value: unknown, max: number): string {

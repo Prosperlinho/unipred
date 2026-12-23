@@ -1,6 +1,6 @@
 import "server-only";
 import { draftMarketsFromNews, draftMarketsFromStory } from "@/lib/ai";
-import { env, isAiConfigured } from "@/lib/env";
+import { activeAiModel, isAiConfigured } from "@/lib/env";
 import { fetchArticleContext, fetchNews, isHttpUrl, researchTopic, shortlistForPrompt } from "@/lib/news";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { GENERAL_SCHOOL_ID } from "@/lib/types";
@@ -21,7 +21,7 @@ export interface ScanResult {
  */
 export async function scanNewsIntoDrafts(createdBy: string | null): Promise<ScanResult> {
   if (!isAiConfigured) {
-    throw new Error("AI is not configured. Add AI_API_KEY to the environment first.");
+    throw new Error("AI is not configured. Add ANTHROPIC_API_KEY or AI_API_KEY to the environment first.");
   }
 
   const admin = createAdminClient();
@@ -43,7 +43,7 @@ export async function scanNewsIntoDrafts(createdBy: string | null): Promise<Scan
   const seen = new Set(((existing ?? []) as Array<{ article_url: string }>).map((row) => row.article_url));
   const fresh = shortlist.filter((item) => !seen.has(item.url));
   if (fresh.length === 0) {
-    return { created: 0, considered: shortlist.length, skipped: shortlist.length, errors, model: env.aiModel };
+    return { created: 0, considered: shortlist.length, skipped: shortlist.length, errors, model: activeAiModel };
   }
 
   const drafts = await draftMarketsFromNews(fresh, 8);
@@ -65,7 +65,7 @@ export async function scanNewsIntoDrafts(createdBy: string | null): Promise<Scan
         article_url: item.url,
         feed_name: item.feedName,
         published_at: item.publishedAt ? new Date(item.publishedAt).toISOString() : null,
-        ai_model: env.aiModel,
+        ai_model: activeAiModel,
         confidence: draft.confidence,
         reasoning: draft.reasoning || null,
         created_by: createdBy,
@@ -74,7 +74,7 @@ export async function scanNewsIntoDrafts(createdBy: string | null): Promise<Scan
   });
 
   if (rows.length === 0) {
-    return { created: 0, considered: fresh.length, skipped: fresh.length, errors, model: env.aiModel };
+    return { created: 0, considered: fresh.length, skipped: fresh.length, errors, model: activeAiModel };
   }
 
   const { error: insertError } = await admin.from("market_drafts").insert(rows);
@@ -85,7 +85,7 @@ export async function scanNewsIntoDrafts(createdBy: string | null): Promise<Scan
     considered: fresh.length,
     skipped: fresh.length - rows.length,
     errors,
-    model: env.aiModel,
+    model: activeAiModel,
   };
 }
 
@@ -106,7 +106,7 @@ export interface StoryDraftResult {
  */
 export async function draftStoryIntoQueue(input: string, createdBy: string | null): Promise<StoryDraftResult> {
   if (!isAiConfigured) {
-    throw new Error("AI is not configured. Add AI_API_KEY to the environment first.");
+    throw new Error("AI is not configured. Add ANTHROPIC_API_KEY or AI_API_KEY to the environment first.");
   }
 
   const text = input.replace(/\s+/g, " ").trim();
@@ -127,7 +127,7 @@ export async function draftStoryIntoQueue(input: string, createdBy: string | nul
 
   const markets = await draftMarketsFromStory({ title, summary, url: url || undefined }, 3);
   if (markets.length === 0) {
-    return { created: 0, found: 0, title, url, model: env.aiModel };
+    return { created: 0, found: 0, title, url, model: activeAiModel };
   }
 
   const admin = createAdminClient();
@@ -157,7 +157,7 @@ export async function draftStoryIntoQueue(input: string, createdBy: string | nul
         article_url: url,
         feed_name: "Pasted story",
         published_at: null,
-        ai_model: env.aiModel,
+        ai_model: activeAiModel,
         confidence: market.confidence,
         reasoning: market.reasoning || null,
         created_by: createdBy,
@@ -170,12 +170,12 @@ export async function draftStoryIntoQueue(input: string, createdBy: string | nul
     if (insertError) throw new Error(`Could not save the drafts: ${insertError.message}`);
   }
 
-  return { created: rows.length, found: markets.length, title, url, model: env.aiModel };
+  return { created: rows.length, found: markets.length, title, url, model: activeAiModel };
 }
 
 /** Research a free-text topic in current news, then draft markets into the queue. */
 export async function researchTopicIntoDrafts(topic: string, createdBy: string | null): Promise<ScanResult> {
-  if (!isAiConfigured) throw new Error("AI is not configured. Add AI_API_KEY to the environment first.");
+  if (!isAiConfigured) throw new Error("AI is not configured. Add ANTHROPIC_API_KEY or AI_API_KEY to the environment first.");
   const clean = topic.replace(/\s+/g, " ").trim().slice(0, 200);
   if (clean.length < 3) throw new Error("Tell me what to research, e.g. \"NELFUND and university news\".");
   const items = await researchTopic(clean, 14);
@@ -185,7 +185,7 @@ export async function researchTopicIntoDrafts(topic: string, createdBy: string |
   const { data: existing } = await admin.from("market_drafts").select("article_url").gte("created_at", cutoff).limit(500);
   const seen = new Set(((existing ?? []) as Array<{ article_url: string }>).map((r) => r.article_url));
   const fresh = items.filter((i) => !seen.has(i.url));
-  if (fresh.length === 0) return { created: 0, considered: items.length, skipped: items.length, errors: [], model: env.aiModel };
+  if (fresh.length === 0) return { created: 0, considered: items.length, skipped: items.length, errors: [], model: activeAiModel };
   const drafts = await draftMarketsFromNews(fresh, 6);
   const byUrl = new Map(fresh.map((i) => [i.url, i]));
   const rows = drafts.flatMap((draft) => {
@@ -197,12 +197,12 @@ export async function researchTopicIntoDrafts(topic: string, createdBy: string |
       closes_at: new Date(Date.now() + draft.closesInHours * 3_600_000).toISOString(),
       headline: item.title, article_url: item.url, feed_name: item.feedName,
       published_at: item.publishedAt ? new Date(item.publishedAt).toISOString() : null,
-      ai_model: env.aiModel, confidence: draft.confidence,
+      ai_model: activeAiModel, confidence: draft.confidence,
       reasoning: draft.reasoning || null, created_by: createdBy,
     }];
   });
-  if (rows.length === 0) return { created: 0, considered: fresh.length, skipped: fresh.length, errors: [], model: env.aiModel };
+  if (rows.length === 0) return { created: 0, considered: fresh.length, skipped: fresh.length, errors: [], model: activeAiModel };
   const { error } = await admin.from("market_drafts").insert(rows);
   if (error) throw new Error(`Could not save the drafts: ${error.message}`);
-  return { created: rows.length, considered: fresh.length, skipped: fresh.length - rows.length, errors: [], model: env.aiModel };
+  return { created: rows.length, considered: fresh.length, skipped: fresh.length - rows.length, errors: [], model: activeAiModel };
 }

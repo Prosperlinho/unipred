@@ -8,12 +8,18 @@ export const env = {
   aiApiKey: process.env.AI_API_KEY ?? "",
   aiBaseUrl: process.env.AI_BASE_URL ?? "https://api.openai.com/v1",
   aiModel: process.env.AI_MODEL ?? "gpt-4o-mini",
+  // Anthropic Claude (preferred when set; falls back to AI_* provider above)
+  anthropicApiKey: process.env.ANTHROPIC_API_KEY ?? "",
+  anthropicModel: process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-5",
 };
 
 export const isSupabaseConfigured = Boolean(env.supabaseUrl && env.supabaseAnonKey);
 
 /** True when an AI provider is configured. Drafting is simply hidden/disabled otherwise. */
-export const isAiConfigured = Boolean(env.aiApiKey);
+export const isAiConfigured = Boolean(env.anthropicApiKey || env.aiApiKey);
 
 /** True unless a live Paystack key is configured. */
 export const isTestMode = !env.paystackSecret.startsWith("sk_live_");
+
+/** Model name recorded on drafts: Claude when its key is set, else AI_MODEL. */
+export const activeAiModel = env.anthropicApiKey ? env.anthropicModel : env.aiModel;
