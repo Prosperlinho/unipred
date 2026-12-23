@@ -23,7 +23,7 @@ export function withTimeout(promise, ms, label) {
   ]);
 }
 
-export async function sendReply(sock, jid, text, { quoted = null, quotedMs = 12_000, plainMs = 8_000, log = console.log } = {}) {
+export async function sendReply(sock, jid, text, { quoted = null, quotedMs = 8_000, plainMs = 6_000, log = console.log } = {}) {
   const t0 = Date.now();
   if (quoted) {
     try {

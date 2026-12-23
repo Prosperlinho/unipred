@@ -10,7 +10,7 @@
   "name": "unipred-whatsapp-bot",
   "private": true,
   "scripts": {
-    "build": "node --check bot.mjs && node --check auth.mjs && node --check send.mjs",
+    "build": "node --check bot.mjs && node --check auth.mjs && node --check send.mjs && node --check lease.mjs",
     "start": "node bot.mjs"
   },
   "type": "module"

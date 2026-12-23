@@ -13,6 +13,8 @@ import pino from "pino";
 import QRCode from "qrcode";
 import { useRemoteAuthState } from "./auth.mjs";
 import { sendReply, withTimeout } from "./send.mjs";
+import { createLease } from "./lease.mjs";
+import { randomUUID } from "node:crypto";
 
 const API = process.env.UNIPRED_API_URL || "https://unipred.site/api/whatsapp";
 const SECRET = process.env.WHATSAPP_BOT_SECRET || process.env.BOT_SECRET;
@@ -43,6 +45,17 @@ let sendFailures = 0;
 const groupMetaCache = new Map(); // jid -> { meta, at }
 const GROUP_META_TTL_MS = 10 * 60 * 1000;
 const startedAt = Date.now();
+// One process = one instance id. Only the lease holder may connect;
+// overlapping Render deploys used to fight over the same pairing
+// (440 connectionReplaced loop, typing then ghost).
+const instanceId = randomUUID();
+const lease = SECRET ? createLease({ apiUrl: API, secret: SECRET, instanceId }) : null;
+let leaseHeld = false;
+let leaseTimer = null;
+let reconnectBackoffMs = 3_000;
+let droppedStale = 0;
+let droppedQueue = 0;
+const queueDepth = new Map();
 const lastReplyAt = new Map();
 const chatQueues = new Map();
 const seenIds = new Set();
@@ -66,7 +79,7 @@ async function askApi(phone, text, messageId, isGroup, quotedText, chatId) {
       body: JSON.stringify({ phone, text, message_id: messageId, is_group: !!isGroup, quoted_text: quotedText || "", chat_id: chatId || "" }),
       // 15s hard cap. No cap here plus a slow route once held the
       // per-member queue until the watchdog on every message.
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(10_000),
     });
     lastApiStatus = res.status;
     if (!res.ok) throw new Error(`API ${res.status}`);
@@ -78,7 +91,53 @@ async function askApi(phone, text, messageId, isGroup, quotedText, chatId) {
   }
 }
 
+function startLeaseHeartbeat() {
+  if (leaseTimer || !lease) return;
+  leaseTimer = setInterval(async () => {
+    try {
+      if (!(await lease.heartbeat())) {
+        // A newer instance owns the lease. Disconnect and stand
+        // down; reconnecting would restart the 440 fight. Poll for
+        // the lease again in case that instance dies.
+        console.error("lease lost to another instance, standing down");
+        leaseHeld = false;
+        connected = false;
+        lastStage = "stood-down";
+        try { activeSock?.end(undefined); } catch {}
+        activeSock = null;
+        clearInterval(leaseTimer);
+        leaseTimer = null;
+        startWithRetry();
+      }
+    } catch (e) {
+      console.error("lease heartbeat failed:", e.message);
+    }
+  }, 15_000);
+}
+
 async function start() {
+  // Single-instance gate. If another instance holds the lease (old
+  // deploy not dead yet), wait here instead of connecting and
+  // starting a 440 fight. The old instance releases on SIGTERM, or
+  // its lease expires within 45s. If the store is unreachable, fall
+  // back to connecting without a lease rather than staying dead.
+  if (lease && !leaseHeld) {
+    for (;;) {
+      try {
+        if (await lease.acquireOnce()) { leaseHeld = true; break; }
+        console.log("lease held by another instance, waiting to take over");
+        lastStage = "waiting-lease";
+      } catch (e) {
+        console.error(`lease check failed (${e.message}), connecting without lease`);
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 5_000));
+    }
+    if (leaseHeld) {
+      console.log(`lease acquired by instance ${instanceId.slice(0, 8)}`);
+      startLeaseHeartbeat();
+    }
+  }
   // Pairing lives in UniPred's database (encrypted, see auth.mjs) so a
   // Render redeploy or spin-down no longer wipes it and forces a fresh
   // QR scan. If migration 0040 has not been run yet the endpoint says
@@ -164,6 +223,7 @@ async function start() {
     }
     if (connection === "open") {
       connected = true;
+      reconnectBackoffMs = 3_000;
       latestQr = null;
       lastError = null;
       console.log("Bot connected:", sock.user?.id, "authStore:", authStore);
@@ -197,8 +257,18 @@ async function start() {
       }
       // 515 restartRequired right after a QR scan is normal — reconnect
       // with the saved credentials instead of dying.
-      console.log(`Connection closed (${code ?? "?"}), reconnecting…`);
-      scheduleRestart(code === 515 ? 500 : 3000);
+      // 440 connectionReplaced means another socket took the
+      // pairing. Reconnecting at once kicks it back and the two
+      // fight. Back off hard and let the lease sort ownership.
+      const delay = code === 515 ? 500
+        : code === DisconnectReason.connectionReplaced ? reconnectBackoffMs
+        : 3000;
+      if (code === DisconnectReason.connectionReplaced) {
+        reconnectBackoffMs = Math.min(120_000, reconnectBackoffMs * 2);
+        leaseHeld = false; // re-check lease before reconnecting
+      }
+      console.log(`Connection closed (${code ?? "?"}), reconnecting in ${Math.round(delay / 1000)}s`);
+      scheduleRestart(delay);
     }
   });
 
@@ -214,6 +284,21 @@ async function start() {
   sock.ev.on("messages.upsert", ({ messages, type }) => {
     if (type !== "notify") return;
     for (const msg of messages) {
+      // Drop stale backlog. After a deploy fight WhatsApp redelivers
+      // old messages; answering them minutes late (or trading on
+      // them) is worse than silence. Anything from before this
+      // process booted, or older than 90s, is dropped.
+      const tsRaw = msg.messageTimestamp;
+      const tsSec = typeof tsRaw === "object" && tsRaw !== null
+        ? Number(tsRaw.low ?? tsRaw.toNumber?.() ?? 0)
+        : Number(tsRaw || 0);
+      if (tsSec > 0) {
+        const ageMs = Date.now() - tsSec * 1000;
+        if (tsSec * 1000 < startedAt - 10_000 || ageMs > 90_000) {
+          droppedStale += 1;
+          continue;
+        }
+      }
       // Redelivery dedupe here, so the API can skip its dedupe write
       // for chat and view messages.
       const id = msg.key.id || "";
@@ -242,20 +327,42 @@ async function start() {
       }
       const sender = msg.key.participantAlt || msg.key.participant || jid;
       const queueKey = `${jid}|${sender}`;
+      // Cap per-member backlog. A member whose queue is already deep
+      // is spamming or being redelivered; extra messages would only
+      // answer late. Drop them instead of queueing ghost replies.
+      if ((queueDepth.get(queueKey) || 0) >= 3) {
+        droppedQueue += 1;
+        console.log(`queue full for member, dropping message ${id}`);
+        continue;
+      }
+      queueDepth.set(queueKey, (queueDepth.get(queueKey) || 0) + 1);
+      const enqueuedAt = Date.now();
       // Watchdog: one stuck message must never block this member forever.
       // Baileys sendMessage on a half-open socket can hang with no error,
       // which deadlocked the per-member queue: typing, then silence on
       // every later message from that member. 25s cap, then move on.
-      const run = () => Promise.race([
-        handleMessage(msg),
-        new Promise((resolve) => setTimeout(() => {
-          console.error(`queue watchdog: message ${id} exceeded 40s, releasing queue`);
-          resolve();
-        }, 40_000)),
-      ]);
+      const run = async () => {
+        // Waited too long behind earlier messages: the moment has
+        // passed. Skip instead of replying late.
+        if (Date.now() - enqueuedAt > 20_000) {
+          droppedQueue += 1;
+          console.log(`dropping queued message ${id}, waited over 20s`);
+          return;
+        }
+        await Promise.race([
+          handleMessage(msg),
+          new Promise((resolve) => setTimeout(() => {
+            console.error(`queue watchdog: message ${id} exceeded 26s, releasing queue`);
+            resolve();
+          }, 26_000)),
+        ]);
+      };
       const queued = (chatQueues.get(queueKey) || Promise.resolve()).then(run, run);
       chatQueues.set(queueKey, queued);
-      queued.finally(() => { if (chatQueues.get(queueKey) === queued) chatQueues.delete(queueKey); });
+      queued.finally(() => {
+        queueDepth.set(queueKey, Math.max(0, (queueDepth.get(queueKey) || 1) - 1));
+        if (chatQueues.get(queueKey) === queued) chatQueues.delete(queueKey);
+      });
     }
   });
 
@@ -419,6 +526,8 @@ http
         queues: chatQueues.size,
         lastStage, lastSendError, sendAttempts, sendFailures,
         groupMetaCached: groupMetaCache.size,
+        lease: lease ? lease.stats() : null,
+        droppedStale, droppedQueue,
         lastApiMs, lastApiStatus, lastSendMs,
         auth: authStats ? authStats() : null,
         qrPending: !!latestQr && !connected,
@@ -443,11 +552,15 @@ http
 // Start with retry, forever. Any transient failure (auth API, version
 // fetch, network) used to kill or strand the bot until a redeploy,
 // while keep-alive kept the dead process awake. Backoff 3s to 30s.
+let startInFlight = false;
 async function startWithRetry() {
+  if (startInFlight) return; // one start loop only, never two sockets
+  startInFlight = true;
   let delay = 3_000;
   for (;;) {
     try {
       await start();
+      startInFlight = false;
       return;
     } catch (e) {
       lastError = `start failed: ${e.message}`;
@@ -458,6 +571,23 @@ async function startWithRetry() {
   }
 }
 if (SECRET) startWithRetry();
+
+// Render sends SIGTERM to the old instance during a deploy. Release
+// the lease and exit fast so the new instance takes over at once
+// instead of waiting for expiry while both fight over WhatsApp.
+for (const signal of ["SIGTERM", "SIGINT"]) {
+  process.on(signal, async () => {
+    console.log(`${signal} received, releasing lease and exiting`);
+    try { activeSock?.end(undefined); } catch {}
+    try {
+      await Promise.race([
+        lease?.release(),
+        new Promise((r) => setTimeout(r, 2_000)),
+      ]);
+    } catch {}
+    process.exit(0);
+  });
+}
 
 // Render's free tier spins down after 15 minutes without inbound HTTP
 // traffic — and WhatsApp group messages are NOT inbound HTTP, so nothing
