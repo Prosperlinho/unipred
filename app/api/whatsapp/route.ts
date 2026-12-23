@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseWhatsAppAgent } from "@/lib/ai";
+import { deterministicWhatsAppIntent, matchRoom, normalizeRoomName } from "@/lib/whatsappParse";
 
 // 5s markets cooldown, best-effort per server instance (bot also enforces).
 const lastMarketsAt = new Map<string, number>();
@@ -134,21 +135,17 @@ export async function POST(req: Request) {
     return ensureCodes(list);
   };
 
-  // Resolve a room the sender belongs to, by invite code or exact name.
+  // Resolve a room the sender belongs to, by invite code or name.
   // Members-only: a room the sender is not in is never listed or leaked.
-  // Duplicate names ask for the invite code instead of guessing.
+  // "kingsmen room" / "the kingsmen group" resolve to the room named
+  // "kingsmen" (trailing room/group/chat is how people talk, not part
+  // of the name), with a unique fuzzy fallback. Duplicate names ask
+  // for the invite code instead of guessing. See lib/whatsappParse.ts.
   const resolveRoom = async (wantedRaw: string) => {
-    const wanted = wantedRaw.trim().replace(/^#/, "");
     const { data: mem } = await admin.from("room_members").select("room_id").eq("user_id", senderLink!.user_id).limit(20);
     const ids = (mem ?? []).map((r) => r.room_id);
     const { data: rms } = ids.length ? await admin.from("rooms").select("id,name,invite_code").in("id", ids) : { data: [] };
-    const byCode = (rms ?? []).find((r) => r.invite_code.toUpperCase() === wanted.toUpperCase());
-    if (byCode) return { room: byCode };
-    const byName = (rms ?? []).filter((r) => r.name.toLowerCase() === wanted.toLowerCase());
-    if (byName.length === 1) return { room: byName[0] };
-    if (byName.length > 1)
-      return { error: `Two rooms named ${wanted} — use the code:\n` + byName.map((r) => `"show #${r.invite_code} markets"`).join("\n") };
-    return { error: `No room “${wanted}” among yours. Reply "my rooms" to see them.` };
+    return matchRoom(rms ?? [], wantedRaw);
   };
   const roomMarketsReply = async (wanted: string) => {
     const { room, error } = await resolveRoom(wanted);
@@ -208,17 +205,14 @@ export async function POST(req: Request) {
   // market must be in the sender's own list (main + rooms they belong to,
   // so room trades stay members-only), amount must literally appear in
   // their message, and low confidence asks instead of guessing with money.
-  // "Show me kingsmen markets" must show that room's markets only — the
-  // agent used to drop the room name and list main markets. Deterministic
-  // rewrite to the canonical "markets <room>" before the agent sees it;
-  // also covers "markets in kingsmen", "kingsmen markets", "!markets kingsmen".
-  const roomMarketsAsk = msg.match(/^(?:show|list|see|open)\s+(?:me\s+)?(?:the\s+)?(.+?)\s+markets?[.!?]*$/i)
-    || msg.match(/^(?:show|list|see|open)\s+(?:me\s+)?markets?\s+(?:in|for)\s+(.+?)[.!?]*$/i)
-    || msg.match(/^([a-z0-9][a-z0-9 ]{1,40}?)\s+markets?[.!?]*$/i);
-  if (roomMarketsAsk && !/^(open|all|main|general|the|show|list|create|trade|buy|sell|new|a|an)$/i.test(roomMarketsAsk[1].trim()))
-    msg = `markets ${roomMarketsAsk[1].trim()}`;
-  else if (/^(?:show|list|see|open)\s+(?:me\s+)?(?:the\s+)?(?:open\s+)?markets?[.!?]*$/i.test(msg))
-    msg = "markets";
+  // Clear plain-talk intents are rewritten deterministically before the
+  // agent sees them: "show me my rooms" must list rooms (the agent once
+  // answered it with "Which market and how much?"), "show me kingsmen
+  // room markets" must show that room only, and "create market in
+  // kingsmen room: ..." must resolve the room named "kingsmen".
+  // See lib/whatsappParse.ts for the covered shapes + parser tests.
+  const deterministic = deterministicWhatsAppIntent(msg);
+  if (deterministic) msg = deterministic;
 
   if (!bang && !/^(markets(\s+.*)?|list|help|balance|rooms|info|leaderboard(\s+.*)?|room (create|join)\s+.*|create room\s+.*|join room\s+.*|market\s+.*|create market\s+.*|trade\s+.*)$/i.test(msg)) {
     const list = await loadList();
@@ -239,9 +233,9 @@ export async function POST(req: Request) {
       if (intent.action === "create_market") {
         if (intent.question.length < 10) return reply("Give me the full question: \"create market: will NELFUND pay Friday? 3d\"");
         const mins = Math.min(10080, Math.max(30, intent.minutes || 1440));
-        msg = `market ${intent.room ? `in ${intent.room} : ` : ""}${intent.question} ${mins}m`;
-      } else if (intent.action === "leaderboard") msg = `leaderboard${intent.room ? " " + intent.room : ""}`;
-      else if (intent.action === "markets") msg = `markets${intent.room ? " " + intent.room : ""}`;
+        msg = `market ${intent.room ? `in ${normalizeRoomName(intent.room)} : ` : ""}${intent.question} ${mins}m`;
+      } else if (intent.action === "leaderboard") msg = `leaderboard${intent.room ? " " + normalizeRoomName(intent.room) : ""}`;
+      else if (intent.action === "markets") msg = `markets${intent.room ? " " + normalizeRoomName(intent.room) : ""}`;
       else msg = intent.action; // balance | rooms | info | help
     } else {
     const market = list.find((x) => codeOf(x) === (intent.code || quotedCode));
@@ -302,11 +296,11 @@ export async function POST(req: Request) {
   if (createMarket) {
     let room: { id: string; name: string } | null = null;
     if (createMarket[1]) {
-      const wanted = createMarket[1].trim().replace(/[%_\\]/g, "\\$&");
-      const { data: candidates } = await admin.from("rooms").select("id,name,owner_id")
-        .ilike("name", wanted).order("created_at", { ascending: false }).limit(10);
-      room = (candidates ?? []).find((r) => r.owner_id === link.user_id) ?? (candidates ?? [])[0] ?? null;
-      if (!room) return reply(`No room named “${createMarket[1].trim()}”. Reply \"my rooms\" to see yours.`);
+      // Members-only fuzzy resolution: "kingsmen room" finds the room
+      // named "kingsmen"; a room the sender is not in is never used.
+      const resolved = await resolveRoom(createMarket[1]);
+      if (!resolved.room) return reply(resolved.error!);
+      room = resolved.room;
     } else {
       const { data: mem } = await admin.from("room_members").select("room_id").eq("user_id", link.user_id).order("joined_at", { ascending: false }).limit(1);
       if (mem?.length) {
@@ -343,15 +337,9 @@ export async function POST(req: Request) {
   if (lb) {
     let room: { id: string; name: string; invite_code: string } | null = null;
     if (lb[1]) {
-      const wanted = lb[1].trim();
-      const { data: mem } = await admin.from("room_members").select("room_id").eq("user_id", link.user_id).limit(20);
-      const ids = (mem ?? []).map((r) => r.room_id);
-      const { data: rms } = ids.length ? await admin.from("rooms").select("id,name,invite_code").in("id", ids) : { data: [] };
-      const matches = (rms ?? []).filter((r) => r.invite_code.toUpperCase() === wanted.toUpperCase() || r.name.toLowerCase() === wanted.toLowerCase());
-      if (!matches.length) return reply(`No room “${wanted}” among yours. Reply \"my rooms\".`);
-      if (matches.length > 1 && !matches.some((r) => r.invite_code.toUpperCase() === wanted.toUpperCase()))
-        return reply(`Two rooms named ${wanted} — use code:\n` + matches.map((r) => `who is winning in #${r.invite_code}`).join("\n"));
-      room = matches.find((r) => r.invite_code.toUpperCase() === wanted.toUpperCase()) ?? matches[0];
+      const resolved = await resolveRoom(lb[1]);
+      if (!resolved.room) return reply(resolved.error!);
+      room = resolved.room;
     }
     if (!room) {
       const { data } = await admin.rpc("leaderboard", { p_period: "week", p_school: null, p_limit: 10 });

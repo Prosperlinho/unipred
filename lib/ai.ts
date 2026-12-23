@@ -392,6 +392,8 @@ Return ONLY JSON: {"action":"trade"|"markets"|"balance"|"create_market"|"leaderb
 
 Rules:
 - "markets" = show/list open markets (room = room name/code if named, e.g. "show me kingsmen markets" -> action "markets", room "kingsmen"). "balance" = my balance/money. "leaderboard" = who is winning/top traders (room = room name/code if named). "info" = what is UniPred. "rooms" = my rooms. "help" = how do I use this.
+- Room names: a trailing "room", "group" or "chat" is how people talk, not part of the name — "kingsmen room" and "the kingsmen group" both mean room "kingsmen". Always return the room without that suffix.
+- Examples: "show me my rooms" -> {"action":"rooms"} (never "ask", never a trade). "create market in kingsmen room: Will Davexinoh make $50,000 before year end?" -> {"action":"create_market","room":"kingsmen","question":"Will Davexinoh make $50,000 before year end?"}. "show kingsmen room markets" -> {"action":"markets","room":"kingsmen"}. "who is winning in kingsmen group?" -> {"action":"leaderboard","room":"kingsmen"}.
 - "create_market" ONLY when they clearly ask to create/start a market: question = their market question, minutes = duration they named (30m=30, 6h=360, 3d=4320, 1w=10080, default 0), room = room name if named.
 - "trade" ONLY when the member clearly instructs a bet AND names an amount AND the market + side are identifiable. Slang counts: "put 2k", "1.5k on Stephenie", "she go win, 500" (side = YES if they back the question happening, NO if against). 2k = 2000, 500 = 500 naira.
 - Never invent an amount, market or side. If amount, market or side is missing or two markets fit equally, action "ask" and reply asks the one missing thing, naming the likely market code.
