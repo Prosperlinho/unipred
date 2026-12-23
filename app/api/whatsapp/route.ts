@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { parseWhatsAppAgent } from "@/lib/ai";
 import { env } from "@/lib/env";
 import { researchTopic } from "@/lib/news";
-import { deterministicWhatsAppIntent, matchRoom, normalizeRoomName, parseClearTrade, parsePendingFollowUp, quotedQuestionCode } from "@/lib/whatsappParse";
+import { deterministicSmallTalk, deterministicWhatsAppIntent, isCloseTradeIntent, matchRoom, normalizeRoomName, parseClearTrade, parsePendingFollowUp, quotedQuestionCode } from "@/lib/whatsappParse";
 
 // 5s markets cooldown, best-effort per server instance (bot also enforces).
 const lastMarketsAt = new Map<string, number>();
@@ -506,6 +506,48 @@ async function handlePost(req: Request) {
     }
   }
 
+  // "Make we use that one close trade" after "Oya buy 50000 for yes":
+  // finalize the trade just discussed. Merge pending state, the quoted
+  // message and recent history. Complete trades execute. Missing
+  // pieces are asked for, never guessed. No context at all asks which
+  // position, in the member's own register.
+  if (!bang && isCloseTradeIntent(msg)) {
+    if (!senderLink) return blockedUnlinked("trading");
+    const pend = await loadPending();
+    const quotedTrade = parseClearTrade(String(quoted_text ?? ""), quotedCode);
+    const historyTrade = [...history()].reverse()
+      .filter((t) => t.role === "member")
+      .map((t) => parseClearTrade(t.text, quotedCode)).find(Boolean) ?? null;
+    const merged: Partial<PendingIntent> = {
+      market_id: pend?.market_id ?? null,
+      code: pend?.code || quotedTrade?.code || historyTrade?.code || quotedCode || null,
+      outcome: pend?.outcome || quotedTrade?.outcome || historyTrade?.outcome || null,
+      amount_naira: pend?.amount_naira || quotedTrade?.amountNaira || historyTrade?.amountNaira || null,
+    };
+    if (!merged.code && !merged.outcome && !merged.amount_naira) {
+      const pidgin = /\b(make we|wetin|dey|oya|abeg|am)\b/i.test(msg);
+      return reply(pidgin
+        ? "Which trade you wan close? Reply the market code and side, like \"#WILBIT yes\". If na new trade, reply to the card with \"buy yes 5000\"."
+        : "Which trade do you want to close? Reply with the market code and side, like \"#WILBIT yes\". For a new trade, reply to the card with \"buy yes 5000\".");
+    }
+    const list = await loadList();
+    const market = list.find((x) => (merged.market_id && x.id === merged.market_id) || (merged.code && codeOf(x) === merged.code));
+    if (merged.code && !market) {
+      await clearPending();
+      return reply(`No open market #${merged.code} for you. It may have closed. Reply "show markets".`);
+    }
+    if (market) { merged.market_id = market.id; merged.code = codeOf(market); }
+    if (!market || !merged.outcome || !merged.amount_naira) return askMissing(merged);
+    await clearPending();
+    return reply(await executeTrade(market, merged.outcome, merged.amount_naira));
+  }
+  // Small talk ("Are you stressed?") answered plainly, no model call.
+  // It used to fall to the agent and return the generic fallback.
+  if (!bang) {
+    const small = deterministicSmallTalk(msg);
+    if (small) { remember(msg, small); return reply(small); }
+  }
+
   // Greetings/smalltalk: a tagged or reply "hi" is addressed to the bot, so
   // it must answer — the agent used to classify it casual ("none") and the
   // group path stayed silent, and unlinked members never reached the agent.
@@ -616,7 +658,7 @@ async function handlePost(req: Request) {
         return reply(intent.reply);
       }
     } catch { /* converse fallback below */ }
-    return reply("I am here. Reply \"show markets\" or \"who is winning?\" to look around. Or ask me anything about UniPred. Trading needs a registered, linked account.");
+    return reply(/\?$/.test(msg) ? "Good question. I am slow just now. Ask me again, or reply \"show markets\" and we start from there. Trading needs a registered, linked account." : "I hear you. Reply \"show markets\" or \"who is winning?\" to look around. Trading needs a registered, linked account.");
   }
 
   // Agent: tagged plain talk in a group trades directly when clear
@@ -678,7 +720,7 @@ async function handlePost(req: Request) {
     // Tagged/reply smalltalk the agent calls "none" still gets a friendly
     // answer with examples — silence only for untagged casual chat, which
     // never reaches this route.
-    if (intent.action === "chat") { const text = intent.reply || "I am here. Reply \"show markets\" to see open markets."; remember(msg, text); return reply(text); }
+    if (intent.action === "chat") { const text = intent.reply || "I hear you. Reply \"show markets\" to see open markets, or name the side you are eyeing."; remember(msg, text); return reply(text); }
     if (intent.action === "none") return reply(GREETING);
     if (intent.action === "ask" || intent.confidence < 0.5) {
       // Remember the partial trade so "Yes"/"5000" next completes it.

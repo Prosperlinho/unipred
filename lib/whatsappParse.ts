@@ -194,13 +194,27 @@ export interface ClearTrade { outcome: "YES" | "NO"; amountNaira: number; code: 
  * "put 5000 on yes", "yes 5000 on #WILBIT", "5000 on no".
  */
 export function parseClearTrade(raw: string, quotedCode = ""): ClearTrade | null {
-  const msg = raw.trim().replace(/\s+/g, " ").replace(/\s+(please|pls)[.!?]*$/i, "");
+  // Multi-line quoted messages: "Oya buy 50000 for yes\nMake we use
+  // that one close trade" carries the trade on its own line.
+  if (/\n/.test(raw)) {
+    for (const line of raw.split(/\n+/)) {
+      const hit = parseClearTrade(line, quotedCode);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  let msg = raw.trim().replace(/\s+/g, " ").replace(/\s+(please|pls)[.!?]*$/i, "");
+  // Pidgin lead-ins carry no intent change: "Oya buy 50000 for yes",
+  // "abeg put 2k on no", "make we buy yes 5000", "i wan stake 3k".
+  msg = msg.replace(/^(?:oya|abeg|please|pls|make we|make i|let'?s|i wan|i want to|i go|na)\s+/i, "");
   const amt = "(?:₦|ngn\\s*)?(\\d[\\d,]*(?:\\.\\d+)?)\\s*(k)?";
   const code = "(?:\\s+(?:on\\s+)?#?([a-z0-9]{2,10}))?";
   const shapes: [RegExp, number, number, number][] = [
     // [pattern, outcome group, amount group, code group] amount k is next group
-    [new RegExp(`^(?:buy|trade|put|stake|play)\\s+(yes|no)\\s+${amt}${code}[.!?]*$`, "i"), 1, 2, 4],
-    [new RegExp(`^(?:buy|put|stake|play)\\s+${amt}\\s+(?:on\\s+)?(yes|no)${code}[.!?]*$`, "i"), 3, 1, 4],
+    [new RegExp(`^(?:buy|trade|put|stake|play)\\s+(yes|no)\\s+(?:with\\s+)?${amt}${code}[.!?]*$`, "i"), 1, 2, 4],
+    [new RegExp(`^(?:buy|put|stake|play|use)\\s+${amt}\\s+(?:on\\s+|for\\s+)?(yes|no)(?:\\s+side)?${code}[.!?]*$`, "i"), 3, 1, 4],
+    [new RegExp(`^use\\s+${amt}\\s+(?:to\\s+)?(?:buy|put|stake)\\s+(yes|no)${code}[.!?]*$`, "i"), 3, 1, 4],
+    [new RegExp(`^${amt}\\s+for\\s+(yes|no)(?:\\s+side)?${code}[.!?]*$`, "i"), 3, 1, 4],
     [new RegExp(`^(yes|no)\\s+${amt}${code}[.!?]*$`, "i"), 1, 2, 4],
     [new RegExp(`^${amt}\\s+on\\s+(yes|no)${code}[.!?]*$`, "i"), 3, 1, 4],
   ];
@@ -214,5 +228,45 @@ export function parseClearTrade(raw: string, quotedCode = ""): ClearTrade | null
     if (found && /^(YES|NO|PLEASE|PLS|NOW|TODAY)$/.test(found)) return null;
     return { outcome: m[og].toUpperCase() as "YES" | "NO", amountNaira, code: found || quotedCode || null };
   }
+  return null;
+}
+
+/**
+ * "Close trade" in group talk means finalize the trade just discussed
+ * ("Make we use that one close trade" after "Oya buy 50000 for yes"),
+ * or cash out a position. Either way it must never reach the model as
+ * generic chat. The route merges pending/quoted/history context and
+ * asks for the missing piece instead of guessing with money.
+ */
+export function isCloseTradeIntent(raw: string): boolean {
+  const msg = raw.trim().replace(/\s+/g, " ");
+  return /\b(close|finish|complete|confirm|finali[sz]e|execute|run am|do am)\b[^.]{0,40}\b(trade|bet|position|that one|am)\b/i.test(msg)
+    || /\b(cash ?out|sell my (?:position|shares)|exit (?:the )?trade)\b/i.test(msg)
+    || /^(?:make we )?(?:use that one|use am|that one)\b[^.]{0,30}\b(close|trade)\b/i.test(msg);
+}
+
+/**
+ * Small talk the model kept failing on ("Are you stressed?" got the
+ * generic fallback twice). Deterministic, plain, light Pidgin only
+ * when the member writes Pidgin. Returns null for anything else.
+ */
+export function deterministicSmallTalk(raw: string): string | null {
+  const msg = raw.trim().replace(/\s+/g, " ");
+  const pidgin = /\b(wetin|dey|oya|abeg|no wahala|wahala|sef|sha|na so|e be like)\b/i.test(msg);
+  if (/\b(are you|you dey|you) (stressed|stress|tired|vex|angry|upset|sick|hungry|bored|sleeping|asleep)\b/i.test(msg)
+      || /^(stressed|stress|tired|vexed)[?!. ]*$/i.test(msg))
+    return pidgin
+      ? "I no stress at all. Na market I dey watch. Which side you dey eye?"
+      : "Not stressed at all. I am watching the markets. Which side are you eyeing?";
+  if (/\b(i am|i'm|i dey) (stressed|tired|vex|angry|upset|bored|hungry)\b/i.test(msg))
+    return pidgin
+      ? "Sorry about that one. Rest small. When you ready, reply \"show markets\" make we find better side."
+      : "Sorry to hear that. Rest a bit. When you are ready, reply \"show markets\" and we will find a good side.";
+  if (/^(wetin dey sup|wetin dey happen|how far|how body|you dey alright|you alright)[?!. ]*$/i.test(msg))
+    return "We dey. Markets dey open and people dey take positions. Reply \"show markets\" make you see them.";
+  if (/\b(you (?:too )?(?:slow|dumb|useless|annoying)|why (?:are )?you (?:slow|not replying|ghosting))\b/i.test(msg))
+    return pidgin
+      ? "No vex. I dey here now. Talk wetin you want make I do."
+      : "Fair point. I am here now. Tell me what you want me to do.";
   return null;
 }
