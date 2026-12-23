@@ -12,6 +12,10 @@ const lastMarketsAt = new Map<string, number>();
 // and if a DB write fails. 10-minute expiry either way.
 type PendingIntent = { user_id: string; market_id: string | null; code: string | null; outcome: "YES" | "NO" | null; amount_naira: number | null; expires_at: string };
 const pendingMemory = new Map<string, PendingIntent>();
+// Short conversation memory per member + chat (last 6 turns, 30 min).
+// In-memory best-effort: a cold server instance simply starts fresh,
+// which only loses banter context, never money state.
+const chatMemory = new Map<string, { at: number; turns: { role: "member" | "unipred"; text: string }[] }>();
 
 /**
  * WhatsApp group bot endpoint. Auth: x-bot-secret header = WHATSAPP_BOT_SECRET.
@@ -29,6 +33,18 @@ export async function POST(req: Request) {
   // Kingsmen must not be answered by a "yes" in another group/DM.
   const chatKey = chat_id ? createHash("sha256").update(String(chat_id)).digest("hex").slice(0, 32) : (is_group ? "group" : "dm");
   const pendingKey = `${cleanPhone}|${chatKey}`;
+  const remember = (memberText: string, botText: string) => {
+    const cur = chatMemory.get(pendingKey);
+    const turns = [...(cur && Date.now() - cur.at < 30 * 60_000 ? cur.turns : []),
+      { role: "member" as const, text: memberText.slice(0, 240) },
+      { role: "unipred" as const, text: botText.slice(0, 240) }].slice(-6);
+    chatMemory.set(pendingKey, { at: Date.now(), turns });
+    if (chatMemory.size > 500) chatMemory.delete(chatMemory.keys().next().value as string);
+  };
+  const history = () => {
+    const cur = chatMemory.get(pendingKey);
+    return cur && Date.now() - cur.at < 30 * 60_000 ? cur.turns : [];
+  };
   // Members naturally type "/create room ..." after tagging the bot.
   const rawMsg = String(text ?? "").trim();
   const bang = rawMsg.startsWith("!");
@@ -303,7 +319,24 @@ export async function POST(req: Request) {
     return reply(GREETING);
 
   const link = senderLink;
-  if (!link) return is_group ? silent() : reply("Link your UniPred account first: unipred.site → Settings → WhatsApp trading, get your code, then DM this bot: link <code>");
+  if (!link) {
+    // Unlinked members may still converse when they tag/reply — chat and
+    // explanations only, never trades. Commands that move money or need
+    // an account get link guidance; untagged casual chat never reaches
+    // this route (bot/bot.mjs), so group silence is preserved.
+    const det = deterministicWhatsAppIntent(msg);
+    if (bang || det) return is_group ? silent() : reply("Link your UniPred account first: unipred.site → Settings → WhatsApp trading, get your code, then DM this bot: link <code>");
+    try {
+      const list = await loadList();
+      const intent = await parseWhatsAppAgent(msg, list.map((m) => ({ code: codeOf(m), question: m.question, yesPercent: yesPct(m) })), quotedCode,
+        { history: history(), quotedText: String(quoted_text ?? ""), linked: false });
+      if ((intent.action === "chat" || intent.action === "ask" || intent.action === "info") && intent.reply) {
+        remember(msg, intent.reply);
+        return reply(intent.reply);
+      }
+    } catch { /* fall through to link guidance */ }
+    return reply("I can chat all day, but to trade for you I need your account linked once: unipred.site → Settings → WhatsApp trading, then DM me your 6-digit code. Wanna see markets meanwhile? Reply \"show markets\" after linking.");
+  }
 
   // Agent: tagged plain talk in a group trades directly when clear
   // (member's call, 2026-12-21: no confirm step). The model only parses;
@@ -324,13 +357,15 @@ export async function POST(req: Request) {
     const list = await loadList();
     let intent;
     try {
-      intent = await parseWhatsAppAgent(msg, list.map((m) => ({ code: codeOf(m), question: m.question, yesPercent: yesPct(m) })), quotedCode);
+      intent = await parseWhatsAppAgent(msg, list.map((m) => ({ code: codeOf(m), question: m.question, yesPercent: yesPct(m) })), quotedCode,
+        { history: history(), quotedText: String(quoted_text ?? ""), linked: true });
     } catch {
       return reply("Agent is slow right now — reply to a market card \"buy yes 5000\", or use backup !trade yes CODE 500");
     }
     // Tagged/reply smalltalk the agent calls "none" still gets a friendly
     // answer with examples — silence only for untagged casual chat, which
     // never reaches this route.
+    if (intent.action === "chat" && intent.reply) { remember(msg, intent.reply); return reply(intent.reply); }
     if (intent.action === "none") return reply(GREETING);
     if (intent.action === "ask" || intent.confidence < 0.5) {
       // Remember the partial trade so "Yes"/"5000" next completes it.
@@ -340,6 +375,7 @@ export async function POST(req: Request) {
       const pendMarket = pendCode ? list.find((x) => codeOf(x) === pendCode) : undefined;
       if (pendCode || intent.outcome || intent.amountNaira || writtenAmt.length)
         await savePending({ market_id: pendMarket?.id ?? null, code: pendCode, outcome: intent.outcome || null, amount_naira: intent.amountNaira || writtenAmt[writtenAmt.length - 1] || null });
+      remember(msg, intent.reply || "Which market and how much?");
       return reply(intent.reply || "Which market and how much? Reply to a market card: \"buy yes 5000\" — or reply \"show markets\"");
     }
     if (intent.action !== "trade") {

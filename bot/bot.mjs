@@ -11,6 +11,7 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 import pino from "pino";
 import QRCode from "qrcode";
+import { useRemoteAuthState } from "./auth.mjs";
 
 const API = process.env.UNIPRED_API_URL || "https://unipred.site/api/whatsapp";
 const SECRET = process.env.WHATSAPP_BOT_SECRET || process.env.BOT_SECRET;
@@ -47,7 +48,19 @@ async function askApi(phone, text, messageId, isGroup, quotedText, chatId) {
 }
 
 async function start() {
-  const { state, saveCreds } = await useMultiFileAuthState("auth");
+  // Pairing lives in UniPred's database (encrypted, see auth.mjs) so a
+  // Render redeploy or spin-down no longer wipes it and forces a fresh
+  // QR scan. If migration 0040 has not been run yet the endpoint says
+  // 503 and we fall back to local files — no worse than before.
+  let auth;
+  try {
+    auth = await useRemoteAuthState({ apiUrl: API, secret: SECRET });
+    console.log("Pairing store: database (survives redeploys).");
+  } catch (e) {
+    console.error(`Pairing store unavailable (${e.message}) — using local files; QR re-scan will be needed after redeploys until migration 0040 is run.`);
+    auth = await useMultiFileAuthState("auth");
+  }
+  const { state, saveCreds } = auth;
   const { version } = await fetchLatestBaileysVersion();
   const sock = makeWASocket({ version, auth: state, logger: pino({ level: "silent" }) });
   sock.ev.on("creds.update", saveCreds);
@@ -67,7 +80,13 @@ async function start() {
       const code = lastDisconnect?.error?.output?.statusCode;
       if (code === DisconnectReason.loggedOut) {
         latestQr = null;
-        console.error("Logged out. Restart the service and scan a fresh QR.");
+        console.error("Logged out. Clearing stored pairing and showing a fresh QR.");
+        // With a persistent store, dead credentials would otherwise be
+        // retried forever. Clear them and restart into pairing mode.
+        (async () => {
+          try { await auth.clearAll?.(); } catch (e) { console.error("clear pairing failed:", e.message); }
+          setTimeout(() => start().catch((e) => console.error(e)), 1000);
+        })();
         return;
       }
       // 515 restartRequired right after a QR scan is normal — reconnect
@@ -197,11 +216,11 @@ if (SECRET) start().catch((e) => {
 
 // Render's free tier spins down after 15 minutes without inbound HTTP
 // traffic — and WhatsApp group messages are NOT inbound HTTP, so nothing
-// would wake the bot. Worse, spin-down wipes the local filesystem, which
-// holds the WhatsApp pairing (auth/), so the bot would need a fresh QR
-// scan after every nap. Pinging our own public URL every 10 minutes
-// counts as inbound traffic and keeps the pairing alive. One free
-// service kept awake uses ~730 of the 750 free instance hours/month.
+// would wake the bot. The pairing itself now lives in the database
+// (auth.mjs), so a nap no longer forces a QR re-scan, but a sleeping bot
+// still answers nothing. Pinging our own public URL every 10 minutes
+// counts as inbound traffic and keeps it awake. One free service kept
+// awake uses ~730 of the 750 free instance hours/month.
 const SELF_URL = process.env.RENDER_EXTERNAL_URL;
 if (SELF_URL) {
   setInterval(() => {
