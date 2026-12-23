@@ -248,7 +248,9 @@ export async function POST(req: Request) {
     return reply(`How much on #${pend.code} ${pend.outcome}? Reply e.g. "5000"`);
   };
 
-  if (bang && !msg) return is_group && !senderLink ? silent() : reply(RULES);
+  const LINK_GUIDE = "Register free at unipred.site (or log in if you already have an account), then Settings → WhatsApp trading → get your 6-digit code and DM it to me here: link <code>. After that I can trade for you straight from the group.";
+  const blockedUnlinked = (what: string) => reply(`You can chat with me and view markets/leaderboard anytime — but ${what} needs a registered, linked UniPred account.\n\n${LINK_GUIDE}`);
+  if (bang && !msg) return reply(senderLink ? RULES : `${RULES}\n\n${LINK_GUIDE}`);
   const linkCmd = msg.match(/^(?:link\s+)?<?(\d{6})>?$/i);
   if (linkCmd) {
     const codeHash = createHash("sha256").update(linkCmd[1]).digest("hex");
@@ -268,12 +270,12 @@ export async function POST(req: Request) {
     return reply(`✅ Linked to @${prof?.username ?? "your account"}\n\n${RULES}`);
   }
   if (/^link\b/i.test(msg))
-    return reply("To link: open unipred.site → Settings → WhatsApp trading, get your 6-digit code, then DM this bot: link 123456");
+    return reply(`To link: ${LINK_GUIDE}`);
 
   // !info is for newcomers, so it must answer before the link gate —
   // unlinked group members are exactly who need UniPred explained first.
   if (/^(info|what is unipred\??)$/i.test(msg))
-    return reply("UniPred is a prediction market built for everyone: predict YES or NO on university happenings, exams, events, campus communities and beyond — trade with your balance, collect when you're right. This bot lets you do it inside WhatsApp: reply \"show markets\", then reply to a market card \"buy yes 5000\". No commands needed." + (senderLink ? "" : "\n\nNew here? Link once: unipred.site → Settings → WhatsApp trading, then DM me your code."));
+    return reply("UniPred is a prediction market built for everyone: predict YES or NO on university happenings, exams, events, campus communities and beyond — trade with your balance, collect when you're right. This bot lets you do it inside WhatsApp: reply \"show markets\", then reply to a market card \"buy yes 5000\". No commands needed. Anyone can chat with me and view markets/leaderboard; trading needs a registered, linked account." + (senderLink ? "" : `\n\n${LINK_GUIDE}`));
 
 
   // Pending follow-up BEFORE greeting/agent: if the bot just asked
@@ -314,28 +316,85 @@ export async function POST(req: Request) {
   // Deterministic (no model call, no credits). Untagged casual chat never
   // reaches this route at all (bot/bot.mjs), so group silence is preserved.
   const GREETING = "👋 Hi! I'm UniPred — prediction markets inside WhatsApp. Predict YES or NO on university happenings, exams, events, campus communities and beyond — built for everyone. Trade with your balance, collect when you're right.\n\nWanna trade? Just reply or tag me:\n• \"show markets\"\n• Reply to a market card: \"buy yes 5000\"\n• \"who is winning?\""
-    + (senderLink ? "" : "\n\nNew here? Link once so I can trade for you: unipred.site → Settings → WhatsApp trading, then DM me your 6-digit code.");
+    + (senderLink ? "" : `\n\nAnyone can chat and view markets with me. To trade, register + link once: ${LINK_GUIDE}`);
   if (/^(hi+|hello+|hey+|yo|sup|hiya|how far|good (morning|afternoon|evening)|thanks|thank you|who are you|what can you do)(\s+there)?[!. ]*$/i.test(msg))
     return reply(GREETING);
 
   const link = senderLink;
   if (!link) {
-    // Unlinked members may still converse when they tag/reply — chat and
-    // explanations only, never trades. Commands that move money or need
-    // an account get link guidance; untagged casual chat never reaches
-    // this route (bot/bot.mjs), so group silence is preserved.
-    const det = deterministicWhatsAppIntent(msg);
-    if (bang || det) return is_group ? silent() : reply("Link your UniPred account first: unipred.site → Settings → WhatsApp trading, get your code, then DM this bot: link <code>");
+    // Everyone may converse and view (info/markets/leaderboard/help);
+    // only a registered + linked account may trade, create markets,
+    // use rooms or see a balance. Registered-but-unlinked is the same
+    // state from here — the phone is not tied to any account yet — so
+    // guidance covers both signup and linking. Untagged casual group
+    // chat never reaches this route (bot/bot.mjs), so silence there
+    // is preserved; anything addressed to the bot gets an answer.
+    const publicMarkets = async () => {
+      const now = Date.now();
+      if (now - (lastMarketsAt.get(cleanPhone) || 0) < 5000) return silent();
+      lastMarketsAt.set(cleanPhone, now);
+      const list = await loadList(); // main markets only: no link, no rooms
+      return reply(list.length
+        ? "📊 OPEN MARKETS\n\n" + list.map((m) => card(m)).join("\n\n") + `\n\nViewing is free for everyone. To trade on one: ${LINK_GUIDE}`
+        : "No open markets right now — ask me again soon, or chat with me meanwhile.");
+    };
+    const publicLeaderboard = async () => {
+      const { data } = await admin.rpc("leaderboard", { p_period: "week", p_school: null, p_limit: 10 });
+      const rows = (data ?? []) as { rank: number; username: string; profit_kobo: number }[];
+      return reply(rows.length
+        ? "🏆 LEADERBOARD — this week\n" + rows.map((r) => `${r.rank}. @${r.username} · +₦${Math.round(Number(r.profit_kobo) / 100).toLocaleString()}`).join("\n")
+        : "🏆 LEADERBOARD — this week\nNo profits yet. Reply \"show markets\" to see what's open.");
+    };
+    // A short trade answer to a quoted card/question ("yes", "5000")
+    // is a trade attempt, not conversation — block it with guidance
+    // instead of letting the agent chat around it.
+    if (followUp && (quotedCode || (followUp.outcome && followUp.amountNaira)))
+      return blockedUnlinked("trading");
+    const canonical = deterministicWhatsAppIntent(msg) ?? msg;
+    const marketsView = canonical.match(/^(?:markets|list)(?:\s+(?:in\s+)?(.+))?$/i);
+    if (marketsView) {
+      if (marketsView[1]?.trim())
+        return blockedUnlinked("viewing room markets (they're members-only)");
+      return publicMarkets();
+    }
+    const lbView = canonical.match(/^leaderboard(?:\s+#?(.+))?$/i);
+    if (lbView) {
+      if (lbView[1]?.trim())
+        return blockedUnlinked("viewing a room leaderboard (it's members-only)");
+      return publicLeaderboard();
+    }
+    if (/^help$/i.test(canonical)) return reply(`${RULES}\n\n${LINK_GUIDE}`);
+    if (/^balance$/i.test(canonical)) return blockedUnlinked("checking a balance");
+    if (/^rooms$/i.test(canonical)) return blockedUnlinked("using rooms");
+    if (/^(?:room (?:create|join)|create room|join room)\b/i.test(canonical))
+      return blockedUnlinked("creating or joining rooms");
+    if (/^(?:market|create market)\b/i.test(canonical))
+      return blockedUnlinked("creating markets");
+    if (/^trade\b/i.test(canonical) || (bang && /^(?:yes|no)\s+\d/i.test(canonical)))
+      return blockedUnlinked("trading");
+    if (bang) return reply(`${RULES}\n\n${LINK_GUIDE}`);
     try {
       const list = await loadList();
       const intent = await parseWhatsAppAgent(msg, list.map((m) => ({ code: codeOf(m), question: m.question, yesPercent: yesPct(m) })), quotedCode,
         { history: history(), quotedText: String(quoted_text ?? ""), linked: false });
+      // The model only parses; every gate below is deterministic.
+      if (intent.action === "markets")
+        return intent.room ? blockedUnlinked("viewing room markets (they're members-only)") : publicMarkets();
+      if (intent.action === "leaderboard")
+        return intent.room ? blockedUnlinked("viewing a room leaderboard (it's members-only)") : publicLeaderboard();
+      if (intent.action === "trade") return blockedUnlinked("trading");
+      if (intent.action === "create_market") return blockedUnlinked("creating markets");
+      if (intent.action === "balance") return blockedUnlinked("checking a balance");
+      if (intent.action === "rooms") return blockedUnlinked("using rooms");
+      if (intent.action === "help") return reply(`${RULES}\n\n${LINK_GUIDE}`);
       if ((intent.action === "chat" || intent.action === "ask" || intent.action === "info") && intent.reply) {
+        // Never let a model reply invent a balance for an unlinked member.
+        if (/balance[^.]{0,40}₦\s?[\d,]+/i.test(intent.reply)) return blockedUnlinked("checking a balance");
         remember(msg, intent.reply);
         return reply(intent.reply);
       }
-    } catch { /* fall through to link guidance */ }
-    return reply("I can chat all day, but to trade for you I need your account linked once: unipred.site → Settings → WhatsApp trading, then DM me your 6-digit code. Wanna see markets meanwhile? Reply \"show markets\" after linking.");
+    } catch { /* converse fallback below */ }
+    return reply("I'm here — chat with me anytime. Reply \"show markets\" or \"who is winning?\" to look around, or ask me anything about UniPred. Trading just needs a registered, linked account.");
   }
 
   // Agent: tagged plain talk in a group trades directly when clear
