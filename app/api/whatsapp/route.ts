@@ -108,6 +108,16 @@ export async function POST(req: Request) {
   if (/^(info|what is unipred\??)$/i.test(msg))
     return reply("UniPred is a campus prediction market: predict YES or NO on real events — NELFUND, exams, NEPA, H.O.F — trade with your balance, collect when you're right. This bot lets you do it inside WhatsApp: reply \"show markets\", then reply to a market card \"buy yes 5000\". No commands needed." + (senderLink ? "" : "\n\nNew here? Link once: unipred.site → Settings → WhatsApp trading, then DM me your code."));
 
+  // Greetings/smalltalk: a tagged or reply "hi" is addressed to the bot, so
+  // it must answer — the agent used to classify it casual ("none") and the
+  // group path stayed silent, and unlinked members never reached the agent.
+  // Deterministic (no model call, no credits). Untagged casual chat never
+  // reaches this route at all (bot/bot.mjs), so group silence is preserved.
+  const GREETING = "👋 Hi! I'm UniPred — campus prediction markets inside WhatsApp. Predict YES or NO on NELFUND, exams and campus life, trade with your balance, collect when you're right.\n\nTry me, just reply or tag me:\n• \"show markets\"\n• Reply to a market card: \"buy yes 5000\"\n• \"who is winning?\""
+    + (senderLink ? "" : "\n\nNew here? Link once so I can trade for you: unipred.site → Settings → WhatsApp trading, then DM me your 6-digit code.");
+  if (/^(hi+|hello+|hey+|yo|sup|hiya|how far|good (morning|afternoon|evening)|thanks|thank you|who are you|what can you do)(\s+there)?[!. ]*$/i.test(msg))
+    return reply(GREETING);
+
   const link = senderLink;
   if (!link) return is_group ? silent() : reply("Link your UniPred account first: unipred.site → Settings → WhatsApp trading, get your code, then DM this bot: link <code>");
 
@@ -128,7 +138,10 @@ export async function POST(req: Request) {
     } catch {
       return reply("Agent is slow right now — reply to a market card \"buy yes 5000\", or use backup !trade yes CODE 500");
     }
-    if (intent.action === "none") return is_group ? silent() : reply(RULES);
+    // Tagged/reply smalltalk the agent calls "none" still gets a friendly
+    // answer with examples — silence only for untagged casual chat, which
+    // never reaches this route.
+    if (intent.action === "none") return reply(GREETING);
     if (intent.action === "ask" || intent.confidence < 0.5) return reply(intent.reply || "Which market and how much? Reply to a market card: \"buy yes 5000\" — or reply \"show markets\"");
     if (intent.action !== "trade") {
       // Translate plain talk into the canonical command and fall through to
