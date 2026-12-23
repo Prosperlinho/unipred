@@ -12,6 +12,7 @@ import makeWASocket, {
 import pino from "pino";
 import QRCode from "qrcode";
 import { useRemoteAuthState } from "./auth.mjs";
+import { sendReply, withTimeout } from "./send.mjs";
 
 const API = process.env.UNIPRED_API_URL || "https://unipred.site/api/whatsapp";
 const SECRET = process.env.WHATSAPP_BOT_SECRET || process.env.BOT_SECRET;
@@ -35,6 +36,12 @@ let lastApiMs = null;
 let lastApiStatus = null;
 let lastSendMs = null;
 let authStats = null;
+let lastStage = null;
+let lastSendError = null;
+let sendAttempts = 0;
+let sendFailures = 0;
+const groupMetaCache = new Map(); // jid -> { meta, at }
+const GROUP_META_TTL_MS = 10 * 60 * 1000;
 const startedAt = Date.now();
 const lastReplyAt = new Map();
 const chatQueues = new Map();
@@ -59,7 +66,7 @@ async function askApi(phone, text, messageId, isGroup, quotedText, chatId) {
       body: JSON.stringify({ phone, text, message_id: messageId, is_group: !!isGroup, quoted_text: quotedText || "", chat_id: chatId || "" }),
       // 15s hard cap. No cap here plus a slow route once held the
       // per-member queue until the watchdog on every message.
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(12_000),
     });
     lastApiStatus = res.status;
     if (!res.ok) throw new Error(`API ${res.status}`);
@@ -104,7 +111,38 @@ async function start() {
   // One socket at a time: a leftover socket from before a reconnect
   // fights the new one (440 connectionReplaced) and both go silent.
   try { activeSock?.end(undefined); } catch {}
-  const sock = makeWASocket({ ...(version ? { version } : {}), auth: state, logger: pino({ level: "silent" }) });
+  const sock = makeWASocket({
+    ...(version ? { version } : {}),
+    auth: state,
+    logger: pino({ level: "silent" }),
+    // Baileys defaults are built for a desktop client, not a bot that
+    // must answer or fail fast: defaultQueryTimeoutMs is 60s, so one
+    // hung group-metadata or prekey query inside a group send held the
+    // reply for a minute. transactionOpts retries a signal-store
+    // commit 10 times with 3s gaps (30s+) inside sender-key
+    // distribution. Both looked like typing, then ghost. Bound them.
+    defaultQueryTimeoutMs: 10_000,
+    connectTimeoutMs: 20_000,
+    keepAliveIntervalMs: 25_000,
+    transactionOpts: { maxCommitRetries: 2, delayBetweenTriesMs: 500 },
+    retryRequestDelayMs: 250,
+    maxMsgRetryCount: 2,
+    // No history sync, no init-query storm, no online presence: the
+    // bot only needs live messages. Less socket work, fewer hangs.
+    syncFullHistory: false,
+    fireInitQueries: false,
+    markOnlineOnConnect: false,
+    generateHighQualityLinkPreview: false,
+    shouldIgnoreJid: (jid) => jid === "status@broadcast" || jid.endsWith("@newsletter"),
+    // Group sends read participants from this cache instead of a live
+    // metadata query on every reply. Refreshed on group events and
+    // warmed on connect; stale entries fall through to a live fetch
+    // inside Baileys, itself bounded by defaultQueryTimeoutMs.
+    cachedGroupMetadata: async (jid) => {
+      const hit = groupMetaCache.get(jid);
+      return hit && Date.now() - hit.at < GROUP_META_TTL_MS ? hit.meta : undefined;
+    },
+  });
   activeSock = sock;
   sock.ev.on("creds.update", () => { saveCreds().catch((e) => console.error("saveCreds failed:", e.message)); });
 
@@ -129,6 +167,16 @@ async function start() {
       latestQr = null;
       lastError = null;
       console.log("Bot connected:", sock.user?.id, "authStore:", authStore);
+      // Warm the group metadata cache so the first group reply does
+      // not pay (or hang on) a live metadata query inside its send.
+      withTimeout(sock.groupFetchAllParticipating(), 15_000, "group fetch")
+        .then((groups) => {
+          for (const [jid, meta] of Object.entries(groups || {})) {
+            groupMetaCache.set(jid, { meta, at: Date.now() });
+          }
+          console.log(`group metadata cached: ${groupMetaCache.size} groups`);
+        })
+        .catch((e) => console.error("group metadata warm failed:", e.message));
     }
     if (connection === "close") {
       connected = false;
@@ -152,6 +200,15 @@ async function start() {
       console.log(`Connection closed (${code ?? "?"}), reconnecting…`);
       scheduleRestart(code === 515 ? 500 : 3000);
     }
+  });
+
+  sock.ev.on("groups.update", (updates) => {
+    for (const u of updates || []) {
+      if (u.id) groupMetaCache.delete(u.id);
+    }
+  });
+  sock.ev.on("group-participants.update", ({ id }) => {
+    if (id) groupMetaCache.delete(id);
   });
 
   sock.ev.on("messages.upsert", ({ messages, type }) => {
@@ -192,9 +249,9 @@ async function start() {
       const run = () => Promise.race([
         handleMessage(msg),
         new Promise((resolve) => setTimeout(() => {
-          console.error(`queue watchdog: message ${id} exceeded 45s, releasing queue`);
+          console.error(`queue watchdog: message ${id} exceeded 40s, releasing queue`);
           resolve();
-        }, 45_000)),
+        }, 40_000)),
       ]);
       const queued = (chatQueues.get(queueKey) || Promise.resolve()).then(run, run);
       chatQueues.set(queueKey, queued);
@@ -204,6 +261,14 @@ async function start() {
 
   async function handleMessage(msg) {
       let remoteJid = msg.key.remoteJid || "";
+      let typing = null;
+      const startTyping = () => {
+        if (typing) return;
+        sock.sendPresenceUpdate("composing", remoteJid).catch(() => {});
+        typing = setInterval(() => {
+          sock.sendPresenceUpdate("composing", remoteJid).catch(() => {});
+        }, 4000);
+      };
       try {
         if (!msg.message || msg.key.fromMe) return;
         if (remoteJid === "status@broadcast" || remoteJid.endsWith("@newsletter")) return;
@@ -243,8 +308,8 @@ async function start() {
             `group msg tagged=${tagged} replied=${repliedToBot} mentioned=${mentioned.join(",") || "-"} bot=${[...botUsers].join(",") || "-"}`,
           );
           if (!tagged && !/^!/.test(text.trim())) return;
-          // Instant feedback while the API and model work.
-          sock.sendPresenceUpdate("composing", remoteJid).catch(() => {});
+          lastStage = "tagged";
+          startTyping();
           text = text
             .replace(/@unipred\b/gi, "")
             .replace(/^unipred\b/i, "")
@@ -275,7 +340,7 @@ async function start() {
         lastMessageAt = Date.now();
         if (!phone) {
           // Group + unreadable number = silence (unlinked rule, no spam).
-          if (!isGroup) await sock.sendMessage(remoteJid, { text: "I couldn't read your number. Try again." }, { quoted: msg });
+          if (!isGroup) await sendReply(sock, remoteJid, "I could not read your number. Try again.", { quoted: msg });
           return;
         }
 
@@ -287,41 +352,31 @@ async function start() {
           lastReplyAt.set(phone, now);
         }
 
-        if (!isGroup) sock.sendPresenceUpdate("composing", remoteJid).catch(() => {});
-        // Blue ticks at once, then keep typing alive. WhatsApp typing
-        // expires in seconds, so a slow model reply looked like silence.
+        startTyping();
         sock.readMessages([msg.key]).catch(() => {});
-        const typing = setInterval(() => {
-          sock.sendPresenceUpdate("composing", remoteJid).catch(() => {});
-        }, 4000);
-        let reply;
-        try {
-          reply = await askApi(phone, text, msg.key.id, isGroup, quotedText, remoteJid);
-        } finally {
-          clearInterval(typing);
-          sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
-        }
+        lastStage = "api";
+        let reply = await askApi(phone, text, msg.key.id, isGroup, quotedText, remoteJid);
         // Tagged/replied messages must never end in silence. A null reply
         // here means the API chose silence (duplicate or cooldown); the
         // runner already dedupes, so answer plainly instead of typing
         // and vanishing.
         if (!reply && isGroup) reply = "I heard you. Say that again, or reply \"show markets\".";
         if (reply) {
-          // One send attempt, 20s cap, no retry. Retrying a timed-out
-          // group send re-encrypts for every participant and doubles
-          // the hang; the message may also still land, so a retry can
-          // duplicate. Send timing is logged so logs separate API time
-          // from WhatsApp send time.
-          const sendT0 = Date.now();
-          try {
-            await Promise.race([
-              sock.sendMessage(remoteJid, { text: reply }, { quoted: msg }),
-              new Promise((_, reject) => setTimeout(() => reject(new Error("send timeout")), 20_000)),
-            ]);
+          lastStage = "send";
+          sendAttempts += 1;
+          const result = await sendReply(sock, remoteJid, reply, { quoted: msg });
+          lastSendMs = result.ms;
+          console.log(`send ok=${result.ok} via=${result.via} ms=${result.ms} group=${isGroup}`);
+          if (result.ok) {
             lastReplyAtMs = Date.now();
-          } finally {
-            lastSendMs = Date.now() - sendT0;
-            console.log(`send ms=${lastSendMs} group=${isGroup}`);
+            lastSendError = null;
+            lastStage = "done";
+          } else {
+            sendFailures += 1;
+            lastSendError = result.error;
+            lastError = `send failed: ${result.error}`;
+            lastStage = "send-failed";
+            console.error("send failed both attempts:", result.error);
           }
         }
       } catch (e) {
@@ -330,21 +385,23 @@ async function start() {
         // Never fail silently: a 401 means the Render and Vercel secrets
         // don't match, anything else means the site/API is unreachable.
         // Naming it in the reply saves a round of guessing.
-        if (!/send timeout/.test(e.message)) {
-          try {
-            const hint = /API 401/.test(e.message)
-              ? "the bot secret in Render doesn't match the one in Vercel"
-              : "UniPred didn't answer";
-            await Promise.race([
-              sock.sendMessage(
-                remoteJid,
-                { text: `I heard you, but ${hint}. Tell the admin. Your trade was not placed.` },
-                { quoted: msg },
-              ),
-              new Promise((resolve) => setTimeout(resolve, 5_000)),
-            ]);
-          } catch {}
-        }
+        try {
+          const hint = /API 401/.test(e.message)
+            ? "the bot secret in Render does not match the one in Vercel"
+            : "UniPred did not answer";
+          const result = await sendReply(
+            sock,
+            remoteJid,
+            `I heard you, but ${hint}. Tell the admin. Your trade was not placed.`,
+            { quotedMs: 5_000, plainMs: 5_000 },
+          );
+          console.log(`error reply ok=${result.ok} via=${result.via} ms=${result.ms}`);
+        } catch {}
+      } finally {
+        // Typing must always stop, whatever stage failed. A stuck
+        // composing presence is the hook the user kept seeing.
+        if (typing) clearInterval(typing);
+        if (remoteJid) sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
       }
   }
 }
@@ -360,6 +417,8 @@ http
         lastMessageAt: lastMessageAt ? new Date(lastMessageAt).toISOString() : null,
         lastReplyAt: lastReplyAtMs ? new Date(lastReplyAtMs).toISOString() : null,
         queues: chatQueues.size,
+        lastStage, lastSendError, sendAttempts, sendFailures,
+        groupMetaCached: groupMetaCache.size,
         lastApiMs, lastApiStatus, lastSendMs,
         auth: authStats ? authStats() : null,
         qrPending: !!latestQr && !connected,

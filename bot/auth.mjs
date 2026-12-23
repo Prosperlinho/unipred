@@ -43,9 +43,9 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
   const rowKey = (type, id) =>
     id === undefined ? type : `${type}:${createHash("sha256").update(String(id)).digest("hex")}`;
 
-  async function call(payload) {
+  async function call(payload, { attempts = 2, timeoutMs = 4_000 } = {}) {
     let lastError;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
       try {
         const res = await fetchImpl(authUrl, {
           method: "POST",
@@ -54,13 +54,13 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
           // No timeout here was a root cause of typing-then-ghost: one
           // hung Vercel/Supabase call blocked the whole write queue,
           // keys.set in the send path, and flush() before restart.
-          signal: AbortSignal.timeout(4_000),
+          signal: AbortSignal.timeout(timeoutMs),
         });
         if (!res.ok) throw new Error(`auth API ${res.status}`);
         return await res.json();
       } catch (e) {
         lastError = e;
-        if (attempt === 0) await new Promise((r) => setTimeout(r, 500));
+        if (attempt < attempts - 1) await new Promise((r) => setTimeout(r, 500));
       }
     }
     throw lastError;
@@ -71,10 +71,21 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
   async function readRows(rowKeys) {
     const missing = rowKeys.filter((k) => !cache.has(k));
     if (missing.length) {
-      const { entries } = await call({ action: "get", keys: missing });
+      // Single short attempt: a cache miss can sit inside a group
+      // send (new participant session). Two 4s tries there read as
+      // typing, then ghost. A failed read returns absent and Baileys
+      // re-fetches the session from WhatsApp instead.
+      let entries = {};
+      try {
+        ({ entries } = await call({ action: "get", keys: missing }, { attempts: 1, timeoutMs: 1_500 }));
+      } catch (e) {
+        console.error("auth read failed, treating as absent:", e.message);
+        return rowKeys.map((k) => cache.get(k) ?? null);
+      }
       for (const k of missing) {
         const stored = entries?.[k];
-        cache.set(k, stored ? decrypt(stored) : null);
+        try { cache.set(k, stored ? decrypt(stored) : null); }
+        catch { cache.set(k, null); }
       }
     }
     return rowKeys.map((k) => cache.get(k));
@@ -179,7 +190,15 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
       creds,
       keys: {
         get: async (type, ids) => {
-          const values = await readRows(ids.map((id) => rowKey(type, id)));
+          // Never throw into Baileys: a throw here aborts the send
+          // mid-encryption with no reply at all.
+          let values;
+          try {
+            values = await readRows(ids.map((id) => rowKey(type, id)));
+          } catch (e) {
+            console.error("keys.get failed, returning empty:", e.message);
+            return {};
+          }
           const data = {};
           ids.forEach((id, i) => {
             let value = values[i];
