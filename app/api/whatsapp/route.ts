@@ -446,6 +446,10 @@ async function handlePost(req: Request) {
   // reaches this route at all (bot/bot.mjs), so group silence is preserved.
   if (/\b(tag|mention|ping|call)\b[^.]{0,30}\b(everyone|everybody|all|folks|people|members)\b/i.test(msg) || /\b(everyone|everybody)\b[^.]{0,20}\b(tag|mention|ping)\b/i.test(msg))
     return reply("I cannot tag everyone. Only group admins can mention all. Want me to show open markets instead?");
+  // Money transfer requests get a plain no at once, no model call.
+  // Balances are for trading only. The bot never sends money to anyone.
+  if (/\b(send|transfer|give|pay)\b[^.]{0,60}\b(money|balance|him|her|them|me)\b/i.test(msg) || /\bfrom my balance\b/i.test(msg))
+    return reply("No. I cannot send money from your balance to anyone. Your balance is for trading on UniPred only.");
   const GREETING = "UniPred here. We predict YES or NO on university happenings, exams, events and campus community gist. Built for everyone, not just students.\n\nWanna trade? Reply or tag me.\n\"show markets\"\nReply to a card: \"buy yes 5000\"\n\"who is winning?\""
     + (senderLink ? "" : `\n\nAnyone can chat and view markets with me. To trade, register and link once. ${LINK_GUIDE}`);
   if (/^(hi+|hello+|hey+|yo|sup|hiya|how far|good (morning|afternoon|evening)|thanks|thank you|who are you|what can you do)(\s+there)?[!. ]*$/i.test(msg))

@@ -1,3 +1,14 @@
+// Claude Sonnet 4.5 was retired on the Anthropic API on 2026-11-30.
+// Requests naming it return 404, which made every WhatsApp conversation
+// fall back to the generic reply. Map retired IDs from stale env values
+// to the recommended replacement so a leftover Vercel variable cannot
+// silently break the bot again.
+function currentAnthropicModel(value: string | undefined, fallback: string): string {
+  const model = value?.trim() || fallback;
+  if (model === "claude-sonnet-4-5" || model === "claude-sonnet-4-5-20250929") return "claude-sonnet-5-5";
+  return model;
+}
+
 export const env = {
   supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
   supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
@@ -11,12 +22,11 @@ export const env = {
   // Anthropic Claude (preferred when set; falls back to AI_* provider above)
   anthropicApiKey: process.env.ANTHROPIC_API_KEY ?? "",
   // Drafting stays on Haiku by default to save credits (key capped at $50).
-  anthropicModel: process.env.ANTHROPIC_MODEL ?? "claude-haiku-4-5",
-  // WhatsApp conversation runs Sonnet per owner request. Note Sonnet is
-  // slower and pricier than Haiku, so the bot keeps a low token cap and
-  // a short timeout with a plain fallback. Override to revert to Haiku:
+  anthropicModel: currentAnthropicModel(process.env.ANTHROPIC_MODEL, "claude-haiku-4-5"),
+  // WhatsApp conversation runs Sonnet per owner request. Sonnet 4.5 is
+  // retired, so the current Sonnet is 5.5. Override to revert to Haiku:
   // ANTHROPIC_BOT_MODEL=claude-haiku-4-5
-  anthropicBotModel: process.env.ANTHROPIC_BOT_MODEL ?? "claude-sonnet-4-5",
+  anthropicBotModel: currentAnthropicModel(process.env.ANTHROPIC_BOT_MODEL, "claude-sonnet-5-5"),
 };
 
 export const isSupabaseConfigured = Boolean(env.supabaseUrl && env.supabaseAnonKey);
