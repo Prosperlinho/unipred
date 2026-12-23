@@ -21,6 +21,9 @@ function rememberReferrer(request: NextRequest, response: NextResponse): NextRes
 export async function proxy(request: NextRequest) {
   // Permanently forward old addresses (keeps the path, ?ref= invites and bet links intact).
   // Paystack webhooks (/api/paystack) never reach this proxy, so payments are unaffected.
+  // WhatsApp bot calls (/api/whatsapp) also skip it. The bot has its own
+  // secret auth, and a Supabase session lookup here added seconds to
+  // every group reply.
   const host = request.headers.get("host")?.toLowerCase() ?? "";
   if (OLD_HOSTS.has(host)) {
     const target = request.nextUrl.clone();
@@ -63,5 +66,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|sw.js|manifest.webmanifest|api/paystack|api/notify|api/push|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|sw.js|manifest.webmanifest|api/paystack|api/notify|api/push|api/whatsapp|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };
