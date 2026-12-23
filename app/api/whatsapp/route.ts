@@ -39,6 +39,12 @@ type MarketRowCache = Record<string, unknown> & { roomName?: string };
  * or anyone in the group could trade with someone else's balance.
  */
 export async function POST(req: Request) {
+  const t0 = Date.now();
+  const stages: Record<string, number> = {};
+  let lastMark = t0;
+  let linkedForLog: boolean | null = null;
+  const mark = (stage: string) => { const now = Date.now(); stages[stage] = now - lastMark; lastMark = now; };
+  const logTiming = (outcome: string) => console.info("[whatsapp timing]", JSON.stringify({ stage: "total", ms: Date.now() - t0, stages, outcome, linked: linkedForLog }));
   if (!process.env.WHATSAPP_BOT_SECRET || req.headers.get("x-bot-secret") !== process.env.WHATSAPP_BOT_SECRET)
     return Response.json({ error: "unauthorized" }, { status: 401 });
   const body = await req.json().catch(() => ({}));
@@ -98,8 +104,8 @@ export async function POST(req: Request) {
     .replace(/[ \t]+/g, " ")
     .replace(/ \n/g, "\n")
     .trim();
-  const reply = (t: string) => Response.json({ reply: cleanVoice(t) });
-  const silent = () => Response.json({ reply: null });
+  const reply = (t: string) => { logTiming("reply"); return Response.json({ reply: cleanVoice(t) }); };
+  const silent = () => { logTiming("silent"); return Response.json({ reply: null }); };
   const RULES = "Wanna trade? Reply or tag me and talk normal.\n\"show markets\"\nReply to a card: \"buy yes 5000\"\n\"create market: will our department win Friday? 3d\"\n\"who is winning?\"\n\"my rooms\"\nDM \"balance\" for your balance. Balances stay private here.\n\nHeads up. If you talk trade with me, I place it straight away. No confirmation.\nBackup commands still work. !markets, !trade yes CODE 500";
   const baseCode = (question: string) =>
     question.replace(/[^a-z0-9 ]/gi, "").split(" ").filter((w) => w.length > 2).slice(0, 2).map((w) => w.slice(0, 3)).join("").toUpperCase().slice(0, 6) || "MKT";
@@ -167,9 +173,11 @@ export async function POST(req: Request) {
   // error used to return reply:null too, so the bot showed typing and
   // then said nothing on every actionable message. Log and continue:
   // the runner dedupes by message id as well.
-  if (dedupe.error && dedupe.error.code === "23505") return Response.json({ reply: null });
+  if (dedupe.error && dedupe.error.code === "23505") { logTiming("duplicate"); return Response.json({ reply: null }); }
   if (dedupe.error) console.error("whatsapp dedupe insert failed, continuing:", dedupe.error.message);
+  mark("dedupe_link");
   const senderLink = linkRow.data;
+  linkedForLog = Boolean(senderLink);
   if (!linkFresh) {
     linkCache.set(cleanPhone, { at: Date.now(), userId: senderLink?.user_id ?? null });
     if (linkCache.size > 1000) linkCache.delete(linkCache.keys().next().value as string);
@@ -244,9 +252,12 @@ export async function POST(req: Request) {
   const loadList = async (): Promise<MarketRow[]> => {
     const key = senderLink?.user_id ?? "public";
     const hit = listCache.get(key);
-    if (hit && Date.now() - hit.at < 20_000)
+    if (hit && Date.now() - hit.at < 20_000) {
+      mark("load_list_cache");
       return hit.rows.map((m) => ({ ...(m as unknown as MarketRow) }));
+    }
     const rows = await loadListFresh();
+    mark("load_list");
     listCache.set(key, { at: Date.now(), rows: rows as unknown as MarketRowCache[] });
     if (listCache.size > 500) listCache.delete(listCache.keys().next().value as string);
     return rows;
@@ -333,6 +344,7 @@ export async function POST(req: Request) {
     const { data, error } = await admin.rpc("place_bet_for", {
       p_user: senderLink!.user_id, p_market: market.id, p_outcome: outcome, p_amount_kobo: Math.round(amount * 100),
     });
+    mark("execute_trade");
     if (error) return `That did not go through. ${error.message}`;
     const yesAfter = yesAfterPct(market, outcome, amount);
     const bal = Number((data as { balance_kobo?: number })?.balance_kobo ?? 0) / 100;
@@ -488,6 +500,7 @@ export async function POST(req: Request) {
       const list = await loadList();
       const intent = await parseWhatsAppAgent(msg, agentMarkets(list), quotedCode,
         { history: history(), quotedText: String(quoted_text ?? ""), linked: false });
+      mark("agent_unlinked");
       // The model only parses; every gate below is deterministic.
       if (intent.action === "markets")
         return intent.room ? blockedUnlinked("viewing room markets (they're members-only)") : publicMarkets();
@@ -555,13 +568,14 @@ export async function POST(req: Request) {
     try {
       intent = await parseWhatsAppAgent(msg, agentMarkets(list), quotedCode,
         { history: history(), quotedText: String(quoted_text ?? ""), linked: true });
+      mark("agent_linked");
     } catch {
       return reply("I am slow right now. Reply to a market card with \"buy yes 5000\". Or use the backup. !trade yes CODE 500");
     }
     // Tagged/reply smalltalk the agent calls "none" still gets a friendly
     // answer with examples — silence only for untagged casual chat, which
     // never reaches this route.
-    if (intent.action === "chat" && intent.reply) { remember(msg, intent.reply); return reply(intent.reply); }
+    if (intent.action === "chat") { const text = intent.reply || "I am here. Reply \"show markets\" to see open markets."; remember(msg, text); return reply(text); }
     if (intent.action === "none") return reply(GREETING);
     if (intent.action === "ask" || intent.confidence < 0.5) {
       // Remember the partial trade so "Yes"/"5000" next completes it.
