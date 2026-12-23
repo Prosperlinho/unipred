@@ -28,6 +28,7 @@ let activeSock = null;
 let restartTimer = null;
 let lastCloseCode = null;
 const lastReplyAt = new Map();
+const chatQueues = new Map();
 
 function textOf(msg) {
   const m = msg.message;
@@ -44,6 +45,7 @@ async function askApi(phone, text, messageId, isGroup, quotedText, chatId) {
     method: "POST",
     headers: { "content-type": "application/json", "x-bot-secret": SECRET },
     body: JSON.stringify({ phone, text, message_id: messageId, is_group: !!isGroup, quoted_text: quotedText || "", chat_id: chatId || "" }),
+    signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) throw new Error(`API ${res.status}`);
   const data = await res.json();
@@ -116,17 +118,26 @@ async function start() {
     }
   });
 
-  sock.ev.on("messages.upsert", async ({ messages, type }) => {
+  sock.ev.on("messages.upsert", ({ messages, type }) => {
     if (type !== "notify") return;
     for (const msg of messages) {
+      const jid = msg.key.remoteJid || "";
+      const run = () => handleMessage(msg);
+      const queued = (chatQueues.get(jid) || Promise.resolve()).then(run, run);
+      chatQueues.set(jid, queued);
+      queued.finally(() => { if (chatQueues.get(jid) === queued) chatQueues.delete(jid); });
+    }
+  });
+
+  async function handleMessage(msg) {
+      let remoteJid = msg.key.remoteJid || "";
       try {
-        if (!msg.message || msg.key.fromMe) continue;
-        const remoteJid = msg.key.remoteJid || "";
-        if (remoteJid === "status@broadcast" || remoteJid.endsWith("@newsletter")) continue;
+        if (!msg.message || msg.key.fromMe) return;
+        if (remoteJid === "status@broadcast" || remoteJid.endsWith("@newsletter")) return;
         const isGroup = remoteJid.endsWith("@g.us");
         let quotedText = "";
         let text = textOf(msg);
-        if (!text) continue;
+        if (!text) return;
 
         if (isGroup) {
           // A real WhatsApp mention arrives as "@<number-or-lid>", not the
@@ -158,7 +169,9 @@ async function start() {
           console.log(
             `group msg tagged=${tagged} replied=${repliedToBot} mentioned=${mentioned.join(",") || "-"} bot=${[...botUsers].join(",") || "-"}`,
           );
-          if (!tagged && !/^!/.test(text.trim())) continue;
+          if (!tagged && !/^!/.test(text.trim())) return;
+          // Instant feedback while the API and model work.
+          sock.sendPresenceUpdate("composing", remoteJid).catch(() => {});
           text = text
             .replace(/@unipred\b/gi, "")
             .replace(/^unipred\b/i, "")
@@ -177,17 +190,18 @@ async function start() {
         if (!phone) {
           // Group + unreadable number = silence (unlinked rule, no spam).
           if (!isGroup) await sock.sendMessage(remoteJid, { text: "I couldn't read your number. Try again." }, { quoted: msg });
-          continue;
+          return;
         }
 
         // 5s cooldown is ONLY for !markets spam — other commands must not
         // start the clock, or !trade then !markets gets silently dropped.
         const now = Date.now();
         if (/^!markets\b/i.test(text) || /^(show|list|see)?\s*(me\s+)?(the\s+)?markets\b/i.test(text)) {
-          if (now - (lastReplyAt.get(phone) || 0) < 5000) continue;
+          if (now - (lastReplyAt.get(phone) || 0) < 5000) return;
           lastReplyAt.set(phone, now);
         }
 
+        if (!isGroup) sock.sendPresenceUpdate("composing", remoteJid).catch(() => {});
         const reply = await askApi(phone, text, msg.key.id, isGroup, quotedText, remoteJid);
         if (reply) await sock.sendMessage(remoteJid, { text: reply }, { quoted: msg });
       } catch (e) {
@@ -206,8 +220,7 @@ async function start() {
           );
         } catch {}
       }
-    }
-  });
+  }
 }
 
 // Tiny web page: QR while pairing, plain status once connected.
@@ -238,12 +251,18 @@ if (SECRET) start().catch((e) => {
 // traffic — and WhatsApp group messages are NOT inbound HTTP, so nothing
 // would wake the bot. The pairing itself now lives in the database
 // (auth.mjs), so a nap no longer forces a QR re-scan, but a sleeping bot
-// still answers nothing. Pinging our own public URL every 10 minutes
+// still answers nothing. Pinging our own public URL every 5 minutes
 // counts as inbound traffic and keeps it awake. One free service kept
 // awake uses ~730 of the 750 free instance hours/month.
 const SELF_URL = process.env.RENDER_EXTERNAL_URL;
-if (SELF_URL) {
-  setInterval(() => {
-    fetch(SELF_URL).catch((e) => console.error("keep-alive ping failed:", e.message));
-  }, 10 * 60 * 1000);
-}
+setInterval(() => {
+  if (SELF_URL) fetch(SELF_URL).catch((e) => console.error("keep-alive ping failed:", e.message));
+  // Keep the Vercel function warm too. A cold route import was adding
+  // seconds to the first reply after a quiet spell.
+  if (SECRET) fetch(API, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-bot-secret": SECRET },
+    body: JSON.stringify({ warm: true }),
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => {});
+}, 5 * 60 * 1000);

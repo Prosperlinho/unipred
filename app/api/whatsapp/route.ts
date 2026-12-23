@@ -16,6 +16,14 @@ const pendingMemory = new Map<string, PendingIntent>();
 // In-memory best-effort: a cold server instance simply starts fresh,
 // which only loses banter context, never money state.
 const chatMemory = new Map<string, { at: number; turns: { role: "member" | "unipred"; text: string }[] }>();
+// Short-TTL caches. Every DB round trip is felt in the group, so the
+// sender link (60s), main market list (15s) and weekly leaderboard
+// (30s) are reused across warm invocations. Money paths stay fresh:
+// place_bet_for is authoritative, room membership is rechecked before
+// any room trade, and linking invalidates the sender cache at once.
+const linkCache = new Map<string, { at: number; userId: string | null }>();
+let mainMarketsCache: { at: number; rows: Record<string, unknown>[] } | null = null;
+let leaderboardCache: { at: number; rows: { rank: number; username: string; profit_kobo: number }[] } | null = null;
 
 /**
  * WhatsApp group bot endpoint. Auth: x-bot-secret header = WHATSAPP_BOT_SECRET.
@@ -26,7 +34,11 @@ const chatMemory = new Map<string, { at: number; turns: { role: "member" | "unip
 export async function POST(req: Request) {
   if (!process.env.WHATSAPP_BOT_SECRET || req.headers.get("x-bot-secret") !== process.env.WHATSAPP_BOT_SECRET)
     return Response.json({ error: "unauthorized" }, { status: 401 });
-  const { phone, text, message_id, is_group, quoted_text, chat_id } = await req.json().catch(() => ({}));
+  const body = await req.json().catch(() => ({}));
+  // Bot keep-warm ping (every 5 min): importing this route is the cold
+  // cost, so answering here keeps the function warm for real messages.
+  if (body?.warm) return Response.json({ ok: true });
+  const { phone, text, message_id, is_group, quoted_text, chat_id } = body;
   const quotedCode = quotedQuestionCode(String(quoted_text ?? ""));
   const cleanPhone = String(phone ?? "").replace(/\D/g, "");
   // Conversation state is per member + chat: a pending question in
@@ -111,19 +123,25 @@ export async function POST(req: Request) {
   // a casual "yes I paid 5000" on the first open market.
   if (!cleanPhone || (!msg && !bang)) return reply("Reply \"show markets\" to see open markets.");
 
-  // Redelivered WhatsApp messages must never act twice.
-  if (message_id) {
-    const { error } = await admin
-      .from("whatsapp_processed_messages")
-      .insert({ message_id: String(message_id).slice(0, 200) });
-    if (error) return Response.json({ reply: null });
+  // Redelivered WhatsApp messages must never act twice. The dedupe
+  // insert and the sender-link lookup are independent, so they run in
+  // parallel. This saves one full DB round trip on every message.
+  const cachedLink = linkCache.get(cleanPhone);
+  const linkFresh = cachedLink && Date.now() - cachedLink.at < 60_000;
+  const [dedupe, linkRow] = await Promise.all([
+    message_id
+      ? admin.from("whatsapp_processed_messages").insert({ message_id: String(message_id).slice(0, 200) })
+      : Promise.resolve({ error: null }),
+    linkFresh
+      ? Promise.resolve({ data: cachedLink.userId ? { user_id: cachedLink.userId } : null })
+      : admin.from("whatsapp_links").select("user_id").eq("phone", cleanPhone).maybeSingle(),
+  ]);
+  if (dedupe.error) return Response.json({ reply: null });
+  const senderLink = linkRow.data;
+  if (!linkFresh) {
+    linkCache.set(cleanPhone, { at: Date.now(), userId: senderLink?.user_id ?? null });
+    if (linkCache.size > 1000) linkCache.delete(linkCache.keys().next().value as string);
   }
-
-  // Room questions must not leak into everyone's list: the admin client
-  // bypasses RLS, and only room members may bet on them. Main markets come
-  // first (same numbers for everyone), then the sender's own room markets,
-  // labelled with the room name.
-  const { data: senderLink } = await admin.from("whatsapp_links").select("user_id").eq("phone", cleanPhone).maybeSingle();
   type MarketRow = { id: string; question: string; stake_yes_kobo: number; stake_no_kobo: number; closes_at: string; room_id: string | null; code: string | null; traders: number | null; engine: string | null; pool_yes: number | null; pool_no: number | null; volume_kobo: number | null; roomName?: string };
   const MARKET_COLS = "id,question,stake_yes_kobo,stake_no_kobo,closes_at,room_id,code,traders,engine,pool_yes,pool_no,volume_kobo";
   // Main markets created on the web/admin/AI paths have code = null, so the
@@ -155,12 +173,23 @@ export async function POST(req: Request) {
   // !room, link and help — that is most of the reply lag when many members
   // call the bot at once.
   const loadList = async (): Promise<MarketRow[]> => {
-    const { data: markets } = await admin.from("markets").select(MARKET_COLS)
-      .eq("status", "open").is("room_id", null).gt("closes_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(8);
-      const list: MarketRow[] = [...(markets ?? [])];
+    // Main markets and the sender's room memberships are independent.
+    // Fetch both at once. Main list is cached 15s (display prices only.
+    // Trades recheck membership and place_bet_for does the money math).
+    const mainFresh = mainMarketsCache && Date.now() - mainMarketsCache.at < 15_000;
+    const [mainRes, memRes] = await Promise.all([
+      mainFresh
+        ? Promise.resolve({ data: mainMarketsCache!.rows })
+        : admin.from("markets").select(MARKET_COLS)
+          .eq("status", "open").is("room_id", null).gt("closes_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(8),
+      senderLink
+        ? admin.from("room_members").select("room_id").eq("user_id", senderLink.user_id).limit(20)
+        : Promise.resolve({ data: [] as { room_id: string }[] }),
+    ]);
+    if (!mainFresh) mainMarketsCache = { at: Date.now(), rows: (mainRes.data ?? []) as Record<string, unknown>[] };
+    const list: MarketRow[] = (mainRes.data ?? []).map((m) => ({ ...(m as MarketRow) }));
     if (senderLink) {
-      const { data: mem } = await admin.from("room_members").select("room_id").eq("user_id", senderLink.user_id).limit(20);
-      const roomIds = (mem ?? []).map((r) => r.room_id);
+      const roomIds = (memRes.data ?? []).map((r) => r.room_id);
       if (roomIds.length) {
         const [{ data: roomMarkets }, { data: roomRows }] = await Promise.all([
           admin.from("markets").select(MARKET_COLS)
@@ -173,8 +202,26 @@ export async function POST(req: Request) {
       }
     }
 
-    return ensureCodes(list);
+    const ensured = await ensureCodes(list);
+    if (mainMarketsCache) {
+      const codeById = new Map(ensured.map((m) => [m.id, m.code]));
+      for (const row of mainMarketsCache.rows) if (!row.code && codeById.get(String(row.id))) row.code = codeById.get(String(row.id));
+    }
+    return ensured;
   };
+  // Weekly leaderboard, cached 30s. It is a read-only display.
+  const weeklyLeaderboard = async () => {
+    if (leaderboardCache && Date.now() - leaderboardCache.at < 30_000) return leaderboardCache.rows;
+    const { data } = await admin.rpc("leaderboard", { p_period: "week", p_school: null, p_limit: 10 });
+    const rows = (data ?? []) as { rank: number; username: string; profit_kobo: number }[];
+    leaderboardCache = { at: Date.now(), rows };
+    return rows;
+  };
+  // Agent context stays small. Quoted market first, then newest.
+  // Eight short rows beat sixteen long ones for speed and cost.
+  const agentMarkets = (list: MarketRow[]) =>
+    [...list].sort((a, b) => Number(codeOf(b) === quotedCode) - Number(codeOf(a) === quotedCode))
+      .slice(0, 8).map((m) => ({ code: codeOf(m), question: m.question.slice(0, 90), yesPercent: yesPct(m) }));
 
   // Resolve a room the sender belongs to, by invite code or name.
   // Members-only: a room the sender is not in is never listed or leaked.
@@ -280,6 +327,7 @@ export async function POST(req: Request) {
     await admin.from("whatsapp_links").delete().eq("user_id", code.user_id).neq("phone", cleanPhone);
     const { error } = await admin.from("whatsapp_links").upsert({ phone: cleanPhone, user_id: code.user_id });
     if (error) return reply("Linking failed. Get a fresh code in Settings and try again.");
+    linkCache.set(cleanPhone, { at: Date.now(), userId: code.user_id });
     const { data: prof } = await admin.from("profiles").select("username").eq("id", code.user_id).maybeSingle();
     return reply(`Linked to @${prof?.username ?? "your account"}. You are set.\n\n${RULES}`);
   }
@@ -335,6 +383,11 @@ export async function POST(req: Request) {
     + (senderLink ? "" : `\n\nAnyone can chat and view markets with me. To trade, register and link once. ${LINK_GUIDE}`);
   if (/^(hi+|hello+|hey+|yo|sup|hiya|how far|good (morning|afternoon|evening)|thanks|thank you|who are you|what can you do)(\s+there)?[!. ]*$/i.test(msg))
     return reply(GREETING);
+  // Common small talk, answered without a model call. Fast and free.
+  if (/^(how are you( doing)?|how is it going|how body|you good|are you (ok|okay|there|awake))[?!. ]*$/i.test(msg))
+    return reply("I am good. Markets are open. Reply \"show markets\" and pick your side.");
+  if (/^(ok(ay)?|alright|nice|good|great|lol+|haha+|no wahala|sharp|correct)[!. ]*$/i.test(msg))
+    return reply("Correct. Reply \"show markets\" when you are ready to trade.");
 
   const link = senderLink;
   if (!link) {
@@ -355,8 +408,7 @@ export async function POST(req: Request) {
         : "No open markets right now. Ask me again soon. We can chat meanwhile.");
     };
     const publicLeaderboard = async () => {
-      const { data } = await admin.rpc("leaderboard", { p_period: "week", p_school: null, p_limit: 10 });
-      const rows = (data ?? []) as { rank: number; username: string; profit_kobo: number }[];
+      const rows = await weeklyLeaderboard();
       return reply(rows.length
         ? "Leaderboard this week\n" + rows.map((r) => `${r.rank}. @${r.username} · +₦${Math.round(Number(r.profit_kobo) / 100).toLocaleString()}`).join("\n")
         : "Leaderboard this week\nNo profits yet. Reply \"show markets\" to see what is open.");
@@ -391,7 +443,7 @@ export async function POST(req: Request) {
     if (bang) return reply(`${RULES}\n\n${LINK_GUIDE}`);
     try {
       const list = await loadList();
-      const intent = await parseWhatsAppAgent(msg, list.map((m) => ({ code: codeOf(m), question: m.question, yesPercent: yesPct(m) })), quotedCode,
+      const intent = await parseWhatsAppAgent(msg, agentMarkets(list), quotedCode,
         { history: history(), quotedText: String(quoted_text ?? ""), linked: false });
       // The model only parses; every gate below is deterministic.
       if (intent.action === "markets")
@@ -432,7 +484,7 @@ export async function POST(req: Request) {
     const list = await loadList();
     let intent;
     try {
-      intent = await parseWhatsAppAgent(msg, list.map((m) => ({ code: codeOf(m), question: m.question, yesPercent: yesPct(m) })), quotedCode,
+      intent = await parseWhatsAppAgent(msg, agentMarkets(list), quotedCode,
         { history: history(), quotedText: String(quoted_text ?? ""), linked: true });
     } catch {
       return reply("I am slow right now. Reply to a market card with \"buy yes 5000\". Or use the backup. !trade yes CODE 500");
@@ -559,8 +611,7 @@ export async function POST(req: Request) {
       room = resolved.room;
     }
     if (!room) {
-      const { data } = await admin.rpc("leaderboard", { p_period: "week", p_school: null, p_limit: 10 });
-      const rows = (data ?? []) as { rank: number; username: string; profit_kobo: number }[];
+      const rows = await weeklyLeaderboard();
       return reply(rows.length
         ? "Leaderboard this week\n" + rows.map((r) => `${r.rank}. @${r.username} · +₦${Math.round(Number(r.profit_kobo) / 100).toLocaleString()}`).join("\n")
         : "Leaderboard this week\nNo profits yet. Reply \"show markets\" to trade.");
