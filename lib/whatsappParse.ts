@@ -58,7 +58,7 @@ export function matchRoom<T extends RoomLike>(rooms: T[], wantedRaw: string): Ro
   if (exact.length > 1)
     return {
       error:
-        `Two rooms named ${wanted} — use the code:\n` +
+        `Two rooms are named ${wanted}. Use the code.\n` +
         exact.map((r) => `"show #${r.invite_code} markets"`).join("\n"),
     };
 
@@ -71,11 +71,11 @@ export function matchRoom<T extends RoomLike>(rooms: T[], wantedRaw: string): Ro
     return {
       error:
         `Which room did you mean?\n` +
-        fuzzy.map((r) => `🏠 ${r.name} · #${r.invite_code}`).join("\n") +
-        `\nReply with the code, e.g. "show #${fuzzy[0].invite_code} markets"`,
+        fuzzy.map((r) => `${r.name}. Code #${r.invite_code}`).join("\n") +
+        `\nReply with the code, like "show #${fuzzy[0].invite_code} markets".`,
     };
 
-  return { error: `No room “${wanted}” among yours. Reply "my rooms" to see them.` };
+  return { error: `No room "${wanted}" among yours. Reply "my rooms" to see them.` };
 }
 
 /**

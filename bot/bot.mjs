@@ -201,7 +201,7 @@ async function start() {
             : "UniPred didn't answer";
           await sock.sendMessage(
             remoteJid,
-            { text: `⚠️ Bot heard you, but ${hint}. Tell the admin — your trade was NOT placed.` },
+            { text: `I heard you, but ${hint}. Tell the admin. Your trade was not placed.` },
             { quoted: msg },
           );
         } catch {}

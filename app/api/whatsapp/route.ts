@@ -50,9 +50,23 @@ export async function POST(req: Request) {
   const bang = rawMsg.startsWith("!");
   let msg = rawMsg.replace(/^[!\/]/, "").trim();
   const admin = createAdminClient();
-  const reply = (t: string) => Response.json({ reply: t });
+  // Voice rule (2026-12-23): plain, short, no em dashes, no emojis.
+  // Model and database text passes through here so neither can leak
+  // the old Meta-AI style back into the group.
+  const cleanVoice = (t: string) => t
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "")
+    .replace(/\s*[\u2014\u2013]\s*/g, ". ")
+    .replace(/\bfolks\b/gi, "everyone")
+    .replace(/\bvibe\b/gi, "plan")
+    .replace(/\bhype up\b/gi, "show")
+    .replace(/\bhype\b/gi, "push")
+    .replace(/\.\s*\./g, ".")
+    .replace(/[ \t]+/g, " ")
+    .replace(/ \n/g, "\n")
+    .trim();
+  const reply = (t: string) => Response.json({ reply: cleanVoice(t) });
   const silent = () => Response.json({ reply: null });
-  const RULES = "Wanna trade? Just reply to my message or tag me and talk normal:\n• \"show markets\"\n• Reply to a market card: \"buy yes 5000\"\n• \"create market: will our department win the match Friday? 3d\"\n• \"who is winning?\" · \"my rooms\"\n• DM me \"balance\" (balances stay private)\n\n⚠️ Tagged/reply trade talk trades immediately, no confirmation.\n(! commands still work as backup: !markets, !trade yes CODE 500)";
+  const RULES = "Wanna trade? Reply or tag me and talk normal.\n\"show markets\"\nReply to a card: \"buy yes 5000\"\n\"create market: will our department win Friday? 3d\"\n\"who is winning?\"\n\"my rooms\"\nDM \"balance\" for your balance. Balances stay private here.\n\nHeads up. If you talk trade with me, I place it straight away. No confirmation.\nBackup commands still work. !markets, !trade yes CODE 500";
   const baseCode = (question: string) =>
     question.replace(/[^a-z0-9 ]/gi, "").split(" ").filter((w) => w.length > 2).slice(0, 2).map((w) => w.slice(0, 3)).join("").toUpperCase().slice(0, 6) || "MKT";
   const codeOf = (m: { code?: string | null; question: string }) =>
@@ -85,9 +99,9 @@ export async function POST(req: Request) {
   const card = (m: MarketRow) => {
     const yes = yesPct(m);
     const money = m.engine === "amm"
-      ? `💰 Traded ₦${Math.round(Number(m.volume_kobo ?? 0) / 100).toLocaleString()} · ${m.traders ?? 0} traders`
-      : `💰 Pool ₦${Math.round((Number(m.stake_yes_kobo) + Number(m.stake_no_kobo)) / 100).toLocaleString()} · ${m.traders ?? 0} traders`;
-    return `🏆 #${codeOf(m)}${m.roomName ? ` · ${m.roomName}` : ""}\n${m.question}\n\nYES ${yes}% · NO ${100 - yes}%\n⏰ Closes ${when(m.closes_at)}\n${money}\n\n↩️ Reply to trade: "buy yes 5000"`;
+      ? `Traded ₦${Math.round(Number(m.volume_kobo ?? 0) / 100).toLocaleString()}. ${m.traders ?? 0} traders.`
+      : `Pool ₦${Math.round((Number(m.stake_yes_kobo) + Number(m.stake_no_kobo)) / 100).toLocaleString()}. ${m.traders ?? 0} traders.`;
+    return `#${codeOf(m)}${m.roomName ? ` (${m.roomName})` : ""}\n${m.question}\n\nYES ${yes}%. NO ${100 - yes}%.\nCloses ${when(m.closes_at)}.\n${money}\n\nReply "buy yes 5000" to trade.`;
   };
 
   // Group messages reach here only two ways (bot/bot.mjs enforces it):
@@ -182,8 +196,8 @@ export async function POST(req: Request) {
       .order("created_at", { ascending: false }).limit(8);
     const list = await ensureCodes((data ?? []).map((m) => ({ ...m, roomName: room.name })));
     return reply(list.length
-      ? `🏠 ${room.name} MARKETS\n\n` + list.map((m) => card(m)).join("\n\n")
-      : `🏠 ${room.name} — no open markets yet. Reply: "create market in ${room.name}: will ...? 3d"`);
+      ? `${room.name} markets\n\n` + list.map((m) => card(m)).join("\n\n")
+      : `No open markets in ${room.name} yet. Reply "create market in ${room.name}: will ...? 3d" to start one.`);
   };
 
 
@@ -225,31 +239,31 @@ export async function POST(req: Request) {
   const executeTrade = async (market: MarketRow, outcome: "YES" | "NO", amount: number) => {
     if (market.room_id) {
       const { data: mem } = await admin.from("room_members").select("room_id").eq("room_id", market.room_id).eq("user_id", senderLink!.user_id).maybeSingle();
-      if (!mem) return "You're not in that room. Join first with the invite code: !room join CODE";
+      if (!mem) return "You are not in that room. Join first with the invite code. !room join CODE";
     }
     const { data, error } = await admin.rpc("place_bet_for", {
       p_user: senderLink!.user_id, p_market: market.id, p_outcome: outcome, p_amount_kobo: Math.round(amount * 100),
     });
-    if (error) return `❌ ${error.message}`;
+    if (error) return `That did not go through. ${error.message}`;
     const yesAfter = yesAfterPct(market, outcome, amount);
     const bal = Number((data as { balance_kobo?: number })?.balance_kobo ?? 0) / 100;
     return is_group
-      ? `✅ ${outcome} ₦${amount.toLocaleString()} on #${codeOf(market)} · YES now ${yesAfter}%`
-      : `✅ ${outcome} ₦${amount.toLocaleString()} on #${codeOf(market)} · YES now ${yesAfter}%\nBalance: ₦${bal.toLocaleString()}`;
+      ? `Done. ${outcome} ₦${amount.toLocaleString()} on #${codeOf(market)}. YES is now ${yesAfter}%.`
+      : `Done. ${outcome} ₦${amount.toLocaleString()} on #${codeOf(market)}. YES is now ${yesAfter}%.\nBalance: ₦${bal.toLocaleString()}`;
   };
   // Ask for exactly the missing piece and remember the rest, so the
   // member's next short reply ("Yes", "5000") completes the trade.
   const askMissing = async (pend: Partial<PendingIntent>) => {
     await savePending(pend);
     if (!pend.code && !pend.market_id)
-      return reply(`Which market${pend.outcome ? ` for ${pend.outcome}` : ""}${pend.amount_naira ? ` ₦${pend.amount_naira.toLocaleString()}` : ""}? Reply with the code, e.g. "#WILDAV" — or reply "show markets"`);
+      return reply(`Which market${pend.outcome ? ` for ${pend.outcome}` : ""}${pend.amount_naira ? ` ₦${pend.amount_naira.toLocaleString()}` : ""}? Reply with the code, like "#WILDAV". Or reply "show markets".`);
     if (!pend.outcome)
-      return reply(`Which side for #${pend.code} — YES or NO?${pend.amount_naira ? ` (₦${pend.amount_naira.toLocaleString()} ready)` : ""}`);
-    return reply(`How much on #${pend.code} ${pend.outcome}? Reply e.g. "5000"`);
+      return reply(`Which side for #${pend.code}? YES or NO?${pend.amount_naira ? ` ₦${pend.amount_naira.toLocaleString()} is ready.` : ""}`);
+    return reply(`How much on #${pend.code} ${pend.outcome}? Reply like "5000".`);
   };
 
-  const LINK_GUIDE = "Register free at unipred.site (or log in if you already have an account), then Settings → WhatsApp trading → get your 6-digit code and DM it to me here: link <code>. After that I can trade for you straight from the group.";
-  const blockedUnlinked = (what: string) => reply(`You can chat with me and view markets/leaderboard anytime — but ${what} needs a registered, linked UniPred account.\n\n${LINK_GUIDE}`);
+  const LINK_GUIDE = "Register free at unipred.site. If you already have an account, log in. Then go to Settings, WhatsApp trading. Get your 6 digit code and DM it to me here. Send it like this. link <code>. After that, I can trade for you from the group.";
+  const blockedUnlinked = (what: string) => reply(`You can chat with me and view markets and the leaderboard. But ${what} needs a registered, linked UniPred account.\n\n${LINK_GUIDE}`);
   if (bang && !msg) return reply(senderLink ? RULES : `${RULES}\n\n${LINK_GUIDE}`);
   const linkCmd = msg.match(/^(?:link\s+)?<?(\d{6})>?$/i);
   if (linkCmd) {
@@ -260,22 +274,22 @@ export async function POST(req: Request) {
       .eq("code_hash", codeHash)
       .maybeSingle();
     if (!code || code.used_at || new Date(code.expires_at).getTime() < Date.now())
-      return reply("That code is wrong or expired. Get a fresh one: unipred.site → Settings → WhatsApp trading.");
+      return reply("That code is wrong or expired. Get a fresh one at unipred.site. Settings, then WhatsApp trading.");
     await admin.from("whatsapp_link_codes").update({ used_at: new Date().toISOString() }).eq("code_hash", codeHash);
     // One number per account: relinking replaces the old number.
     await admin.from("whatsapp_links").delete().eq("user_id", code.user_id).neq("phone", cleanPhone);
     const { error } = await admin.from("whatsapp_links").upsert({ phone: cleanPhone, user_id: code.user_id });
     if (error) return reply("Linking failed. Get a fresh code in Settings and try again.");
     const { data: prof } = await admin.from("profiles").select("username").eq("id", code.user_id).maybeSingle();
-    return reply(`✅ Linked to @${prof?.username ?? "your account"}\n\n${RULES}`);
+    return reply(`Linked to @${prof?.username ?? "your account"}. You are set.\n\n${RULES}`);
   }
   if (/^link\b/i.test(msg))
-    return reply(`To link: ${LINK_GUIDE}`);
+    return reply(`To link your account, do this. ${LINK_GUIDE}`);
 
   // !info is for newcomers, so it must answer before the link gate —
   // unlinked group members are exactly who need UniPred explained first.
   if (/^(info|what is unipred\??)$/i.test(msg))
-    return reply("UniPred is a prediction market built for everyone: predict YES or NO on university happenings, exams, events, campus communities and beyond — trade with your balance, collect when you're right. This bot lets you do it inside WhatsApp: reply \"show markets\", then reply to a market card \"buy yes 5000\". No commands needed. Anyone can chat with me and view markets/leaderboard; trading needs a registered, linked account." + (senderLink ? "" : `\n\n${LINK_GUIDE}`));
+    return reply("UniPred is a prediction market. It is built for everyone. You predict YES or NO on university happenings, exams, events and campus community gist. Trade with your balance. Collect when you are right.\n\nHere in WhatsApp, reply \"show markets\". Then reply to a card with \"buy yes 5000\". No commands needed. Anyone can chat with me and view markets. Trading needs a registered, linked account." + (senderLink ? "" : `\n\n${LINK_GUIDE}`));
 
 
   // Pending follow-up BEFORE greeting/agent: if the bot just asked
@@ -286,7 +300,7 @@ export async function POST(req: Request) {
   if (followUp && senderLink) {
     const pend = await loadPending();
     if (followUp.cancel) {
-      if (pend) { await clearPending(); return reply("Cancelled — no trade placed."); }
+      if (pend) { await clearPending(); return reply("Cancelled. No trade placed."); }
     } else if (pend || quotedCode) {
       const merged: Partial<PendingIntent> = {
         market_id: pend?.market_id ?? null,
@@ -298,7 +312,7 @@ export async function POST(req: Request) {
       const market = list.find((x) => (merged.market_id && x.id === merged.market_id) || (merged.code && codeOf(x) === merged.code));
       if (merged.code && !market) {
         await clearPending();
-        return reply(`No open market #${merged.code} for you — it may have closed. Reply "show markets".`);
+        return reply(`No open market #${merged.code} for you. It may have closed. Reply "show markets".`);
       }
       if (market) { merged.market_id = market.id; merged.code = codeOf(market); }
       if (!market || !merged.outcome || !merged.amount_naira) return askMissing(merged);
@@ -315,8 +329,10 @@ export async function POST(req: Request) {
   // group path stayed silent, and unlinked members never reached the agent.
   // Deterministic (no model call, no credits). Untagged casual chat never
   // reaches this route at all (bot/bot.mjs), so group silence is preserved.
-  const GREETING = "👋 Hi! I'm UniPred — prediction markets inside WhatsApp. Predict YES or NO on university happenings, exams, events, campus communities and beyond — built for everyone. Trade with your balance, collect when you're right.\n\nWanna trade? Just reply or tag me:\n• \"show markets\"\n• Reply to a market card: \"buy yes 5000\"\n• \"who is winning?\""
-    + (senderLink ? "" : `\n\nAnyone can chat and view markets with me. To trade, register + link once: ${LINK_GUIDE}`);
+  if (/\b(tag|mention|ping|call)\b[^.]{0,30}\b(everyone|everybody|all|folks|people|members)\b/i.test(msg) || /\b(everyone|everybody)\b[^.]{0,20}\b(tag|mention|ping)\b/i.test(msg))
+    return reply("I cannot tag everyone. Only group admins can mention all. Want me to show open markets instead?");
+  const GREETING = "UniPred here. We predict YES or NO on university happenings, exams, events and campus community gist. Built for everyone, not just students.\n\nWanna trade? Reply or tag me.\n\"show markets\"\nReply to a card: \"buy yes 5000\"\n\"who is winning?\""
+    + (senderLink ? "" : `\n\nAnyone can chat and view markets with me. To trade, register and link once. ${LINK_GUIDE}`);
   if (/^(hi+|hello+|hey+|yo|sup|hiya|how far|good (morning|afternoon|evening)|thanks|thank you|who are you|what can you do)(\s+there)?[!. ]*$/i.test(msg))
     return reply(GREETING);
 
@@ -335,15 +351,15 @@ export async function POST(req: Request) {
       lastMarketsAt.set(cleanPhone, now);
       const list = await loadList(); // main markets only: no link, no rooms
       return reply(list.length
-        ? "📊 OPEN MARKETS\n\n" + list.map((m) => card(m)).join("\n\n") + `\n\nViewing is free for everyone. To trade on one: ${LINK_GUIDE}`
-        : "No open markets right now — ask me again soon, or chat with me meanwhile.");
+        ? "Open markets\n\n" + list.map((m) => card(m)).join("\n\n") + `\n\nViewing is free for everyone. To trade, you need an account. ${LINK_GUIDE}`
+        : "No open markets right now. Ask me again soon. We can chat meanwhile.");
     };
     const publicLeaderboard = async () => {
       const { data } = await admin.rpc("leaderboard", { p_period: "week", p_school: null, p_limit: 10 });
       const rows = (data ?? []) as { rank: number; username: string; profit_kobo: number }[];
       return reply(rows.length
-        ? "🏆 LEADERBOARD — this week\n" + rows.map((r) => `${r.rank}. @${r.username} · +₦${Math.round(Number(r.profit_kobo) / 100).toLocaleString()}`).join("\n")
-        : "🏆 LEADERBOARD — this week\nNo profits yet. Reply \"show markets\" to see what's open.");
+        ? "Leaderboard this week\n" + rows.map((r) => `${r.rank}. @${r.username} · +₦${Math.round(Number(r.profit_kobo) / 100).toLocaleString()}`).join("\n")
+        : "Leaderboard this week\nNo profits yet. Reply \"show markets\" to see what is open.");
     };
     // A short trade answer to a quoted card/question ("yes", "5000")
     // is a trade attempt, not conversation — block it with guidance
@@ -394,7 +410,7 @@ export async function POST(req: Request) {
         return reply(intent.reply);
       }
     } catch { /* converse fallback below */ }
-    return reply("I'm here — chat with me anytime. Reply \"show markets\" or \"who is winning?\" to look around, or ask me anything about UniPred. Trading just needs a registered, linked account.");
+    return reply("I am here. Reply \"show markets\" or \"who is winning?\" to look around. Or ask me anything about UniPred. Trading needs a registered, linked account.");
   }
 
   // Agent: tagged plain talk in a group trades directly when clear
@@ -419,7 +435,7 @@ export async function POST(req: Request) {
       intent = await parseWhatsAppAgent(msg, list.map((m) => ({ code: codeOf(m), question: m.question, yesPercent: yesPct(m) })), quotedCode,
         { history: history(), quotedText: String(quoted_text ?? ""), linked: true });
     } catch {
-      return reply("Agent is slow right now — reply to a market card \"buy yes 5000\", or use backup !trade yes CODE 500");
+      return reply("I am slow right now. Reply to a market card with \"buy yes 5000\". Or use the backup. !trade yes CODE 500");
     }
     // Tagged/reply smalltalk the agent calls "none" still gets a friendly
     // answer with examples — silence only for untagged casual chat, which
@@ -435,13 +451,13 @@ export async function POST(req: Request) {
       if (pendCode || intent.outcome || intent.amountNaira || writtenAmt.length)
         await savePending({ market_id: pendMarket?.id ?? null, code: pendCode, outcome: intent.outcome || null, amount_naira: intent.amountNaira || writtenAmt[writtenAmt.length - 1] || null });
       remember(msg, intent.reply || "Which market and how much?");
-      return reply(intent.reply || "Which market and how much? Reply to a market card: \"buy yes 5000\" — or reply \"show markets\"");
+      return reply(intent.reply || "Which market, and how much? Reply to a card with \"buy yes 5000\". Or reply \"show markets\".");
     }
     if (intent.action !== "trade") {
       // Translate plain talk into the canonical command and fall through to
       // the deterministic handlers below — one code path, same guards.
       if (intent.action === "create_market") {
-        if (intent.question.length < 10) return reply("Give me the full question: \"create market: will our department win the match Friday? 3d\"");
+        if (intent.question.length < 10) return reply("Give me the full question. Like this. \"create market: will our department win Friday? 3d\"");
         const mins = Math.min(10080, Math.max(30, intent.minutes || 1440));
         msg = `market ${intent.room ? `in ${normalizeRoomName(intent.room)} : ` : ""}${intent.question} ${mins}m`;
       } else if (intent.action === "leaderboard") msg = `leaderboard${intent.room ? " " + normalizeRoomName(intent.room) : ""}`;
@@ -454,7 +470,7 @@ export async function POST(req: Request) {
       .map((x) => Number(x[1].replace(/,/g, "")) * (x[2] ? 1000 : 1));
     if (!market || !intent.outcome || intent.confidence < 0.8 || !written.includes(intent.amountNaira) || intent.amountNaira < 1) {
       await savePending({ market_id: market?.id ?? null, code: market ? codeOf(market) : (intent.code || quotedCode || null), outcome: intent.outcome || null, amount_naira: written.includes(intent.amountNaira) ? intent.amountNaira : (written[written.length - 1] ?? null) });
-      return reply(`Not sure I read that right — no trade placed. Reply ${!intent.outcome ? '"yes" or "no"' : !written.length ? 'the amount, e.g. "5000"' : 'to the market card: "buy yes 5000"'} and I'll complete it.`);
+      return reply(`I did not read that right. No trade placed. Reply ${!intent.outcome ? '"yes" or "no"' : !written.length ? 'the amount, like "5000"' : 'to the market card with "buy yes 5000"'} and I will complete it.`);
     }
     return reply(await executeTrade(market, intent.outcome, intent.amountNaira));
     }
@@ -468,30 +484,30 @@ export async function POST(req: Request) {
     lastMarketsAt.set(cleanPhone, now);
     if (marketsCmd[1]?.trim()) return roomMarketsReply(marketsCmd[1].trim());
     const list = await loadList();
-    return reply(list.length ? "📊 OPEN MARKETS\n\n" + list.map((m) => card(m)).join("\n\n") : "No open markets right now. Reply: \"create market: will ...? 3d\"");
+    return reply(list.length ? "Open markets\n\n" + list.map((m) => card(m)).join("\n\n") : "No open markets right now. Reply \"create market: will ...? 3d\" to start one.");
   }
-  if (/^info$/i.test(msg)) return reply("UniPred is a prediction market built for everyone: predict YES or NO on university happenings, exams, events, campus communities and beyond. Trade with your balance, collect when you're right. Reply \"show markets\" to start.");
+  if (/^info$/i.test(msg)) return reply("UniPred is a prediction market built for everyone. Predict YES or NO on university happenings, exams, events and campus community gist. Trade with your balance. Collect when you are right. Reply \"show markets\" to start.");
 
 
   const createRoom = msg.match(/^(?:room create|create room)\s+(.{3,50})$/i);
   if (createRoom) {
     const { data, error } = await admin.rpc("create_room_for", { p_user: link.user_id, p_name: createRoom[1].trim() });
-    if (error) return reply(`❌ ${error.message}`);
+    if (error) return reply(`That did not go through. ${error.message}`);
     const r = data as { id?: string; invite_code?: string };
-    return reply(`✅ Room “${createRoom[1].trim()}” created.\nInvite code: ${r.invite_code ?? ""} (members join: !room join ${r.invite_code ?? ""})\nReply \"create market: will ...? 3d\" to start one.`);
+    return reply(`Room "${createRoom[1].trim()}" created.\nInvite code: ${r.invite_code ?? ""}. Members join with !room join ${r.invite_code ?? ""}.\nReply \"create market: will ...? 3d\" to start one.`);
   }
   const joinRoom = msg.match(/^(?:room join|join room)\s+([a-z0-9]{4,12})$/i);
   if (joinRoom) {
     const { error } = await admin.rpc("join_room_for", { p_user: link.user_id, p_code: joinRoom[1].toUpperCase() });
-    if (error) return reply(`❌ ${error.message}`);
-    return reply("✅ Joined the room. Reply \"my rooms\" to see your rooms.");
+    if (error) return reply(`That did not go through. ${error.message}`);
+    return reply("You are in. Reply \"my rooms\" to see your rooms.");
   }
   if (/^rooms$/i.test(msg)) {
     const { data: mem } = await admin.from("room_members").select("room_id").eq("user_id", link.user_id).limit(10);
     const ids = (mem ?? []).map((r) => r.room_id);
-    if (!ids.length) return reply("No rooms yet. Create one: !room create Hostel League");
+    if (!ids.length) return reply("No rooms yet. Create one with !room create Hostel League.");
     const { data: rms } = await admin.from("rooms").select("name,invite_code").in("id", ids);
-    return reply((rms ?? []).map((r) => `🏠 ${r.name} · #${r.invite_code}`).join("\n"));
+    return reply((rms ?? []).map((r) => `${r.name}. Code #${r.invite_code}`).join("\n"));
   }
   const createMarket = msg.match(/^(?:market|create market)(?:\s+in\s+(.+?)\s*:)?\s*(.{10,160})$/i);
   if (createMarket) {
@@ -508,7 +524,7 @@ export async function POST(req: Request) {
         const { data: r } = await admin.from("rooms").select("id,name").eq("id", mem[0].room_id).maybeSingle();
         room = r;
       }
-      if (!room) return reply("Create a room first: !room create Kingsmen");
+      if (!room) return reply("Create a room first. !room create Kingsmen");
     }
     let q = createMarket[2].trim();
     let minutes = 24 * 60;
@@ -520,7 +536,7 @@ export async function POST(req: Request) {
     }
     if (!q.endsWith("?")) q += "?";
     const { data: created, error } = await admin.rpc("room_market_for", { p_user: link.user_id, p_room: room.id, p_question: q, p_minutes: minutes });
-    if (error) return reply(`❌ ${error.message}`);
+    if (error) return reply(`That did not go through. ${error.message}`);
     const marketId = (created as { id?: string })?.id;
     let code = codeOf({ question: q });
     if (marketId) {
@@ -546,39 +562,39 @@ export async function POST(req: Request) {
       const { data } = await admin.rpc("leaderboard", { p_period: "week", p_school: null, p_limit: 10 });
       const rows = (data ?? []) as { rank: number; username: string; profit_kobo: number }[];
       return reply(rows.length
-        ? "🏆 LEADERBOARD — this week\n" + rows.map((r) => `${r.rank}. @${r.username} · +₦${Math.round(Number(r.profit_kobo) / 100).toLocaleString()}`).join("\n")
-        : "🏆 LEADERBOARD — this week\nNo profits yet. Reply \"show markets\" to trade.");
+        ? "Leaderboard this week\n" + rows.map((r) => `${r.rank}. @${r.username} · +₦${Math.round(Number(r.profit_kobo) / 100).toLocaleString()}`).join("\n")
+        : "Leaderboard this week\nNo profits yet. Reply \"show markets\" to trade.");
     }
     const { data: roomMarkets } = await admin.from("markets").select("id").eq("room_id", room.id).eq("status", "resolved");
     const mIds = (roomMarkets ?? []).map((m) => m.id);
-    if (!mIds.length) return reply(`🏆 ${room.name} — no resolved markets yet.`);
+    if (!mIds.length) return reply(`No resolved markets in ${room.name} yet.`);
     const { data: ledger } = await admin.from("ledger").select("user_id,amount_kobo").in("market_id", mIds)
       .in("kind", ["trade_buy", "trade_sell", "payout", "refund"]);
     const profit = new Map<string, number>();
     for (const l of ledger ?? []) profit.set(l.user_id, (profit.get(l.user_id) ?? 0) + Number(l.amount_kobo));
     const ranked = [...profit.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 10);
-    if (!ranked.length) return reply(`🏆 ${room.name} — no profits yet.`);
+    if (!ranked.length) return reply(`No profits in ${room.name} yet.`);
     const { data: profs } = await admin.from("profiles").select("id,username").in("id", ranked.map(([id]) => id));
     const name = new Map((profs ?? []).map((x) => [x.id, x.username]));
-    return reply(`🏆 ${room.name} LEADERBOARD\n` + ranked.map(([id, v], i) => `${i + 1}. @${name.get(id) ?? "member"} · +₦${Math.round(v / 100).toLocaleString()}`).join("\n"));
+    return reply(`${room.name} leaderboard\n` + ranked.map(([id, v], i) => `${i + 1}. @${name.get(id) ?? "member"} +₦${Math.round(v / 100).toLocaleString()}`).join("\n"));
   }
 
   if (/^balance$/i.test(msg)) {
-    if (is_group) return reply("DM me \"balance\" privately — balances stay private.");
+    if (is_group) return reply("DM me \"balance\". Balances stay private, so I will not show yours here.");
     const [{ data: p }, { data: w }] = await Promise.all([
       admin.from("profiles").select("username").eq("id", link.user_id).maybeSingle(),
       admin.from("wallets").select("balance_kobo").eq("user_id", link.user_id).maybeSingle(),
     ]);
-    return reply(p ? `@${p.username} balance: ₦${(Number(w?.balance_kobo ?? 0) / 100).toLocaleString()}` : "Account not found.");
+    return reply(p ? `@${p.username} balance: ₦${(Number(w?.balance_kobo ?? 0) / 100).toLocaleString()}` : "I cannot find that account.");
   }
 
   if (/^trade\b/i.test(msg) && !/^trade\s+(yes|no)\s+#?[a-z0-9]{2,10}\s+\d[\d,]*$/i.test(msg))
-    return reply("Reply to the market card: \"buy yes 4000\" (backup: !trade yes HOF26 4000)");
+    return reply("Reply to the market card with \"buy yes 4000\". Backup is !trade yes HOF26 4000.");
   const tradeCmd = msg.match(/^trade\s+(yes|no)\s+#?([a-z0-9]{2,10})\s+(\d[\d,]*)$/i);
   // A malformed !trade must error, never fall through to the loose parser:
   // "!trade yes HOF26" (no amount) used to read 26 as the amount and trade
   // the first open market. Loose form now also requires an explicit market.
-  if (/^trade\b/i.test(msg) && !tradeCmd) return reply("Reply to the market card: \"buy yes 4000\" — or reply \"show markets\"");
+  if (/^trade\b/i.test(msg) && !tradeCmd) return reply("Reply to the market card with \"buy yes 4000\". Or reply \"show markets\".");
   const m = tradeCmd || (bang ? msg.match(/^(yes|no)\s+(\d[\d,]*)\s+on\s+#?([a-z0-9]{2,10}|\d+)$/i) : null);
   if (!m) return is_group && !bang ? silent() : reply(RULES);
   const outcome = m[1].toUpperCase();
@@ -586,20 +602,20 @@ export async function POST(req: Request) {
   const ref = tradeCmd ? m[2] : m[3];
   const list = await loadList();
   const market = ref && /^\d+$/.test(ref) ? list[Number(ref) - 1] : ref ? list.find((x) => codeOf(x) === ref.toUpperCase()) : list[0];
-  if (!market) return reply(`No open market ${ref ? "#" + ref.toUpperCase() : ""} for you. Reply \"show markets\". Room markets need membership: !room join CODE`);
-  if (!amount || amount < 1) return reply("Amount too small. Reply to the card: \"buy yes 4000\"");
+  if (!market) return reply(`No open market ${ref ? "#" + ref.toUpperCase() : ""} for you. Reply \"show markets\". Room markets need membership. Join with !room join CODE.`);
+  if (!amount || amount < 1) return reply("That amount is too small. Reply to the card with \"buy yes 4000\".");
   if (market.room_id) {
     const { data: mem } = await admin.from("room_members").select("room_id").eq("room_id", market.room_id).eq("user_id", link.user_id).maybeSingle();
-    if (!mem) return reply("You're not in that room. Join first: !room join CODE");
+    if (!mem) return reply("You are not in that room. Join first. !room join CODE");
   }
 
   const { data, error } = await admin.rpc("place_bet_for", {
     p_user: link.user_id, p_market: market.id, p_outcome: outcome, p_amount_kobo: Math.round(amount * 100),
   });
-  if (error) return reply(`❌ ${error.message}`);
+  if (error) return reply(`That did not go through. ${error.message}`);
   const bal = Number((data as { balance_kobo?: number })?.balance_kobo ?? 0) / 100;
   const yesAfter = yesAfterPct(market, outcome, amount);
   return reply(is_group
-    ? `✅ ${outcome} ₦${amount.toLocaleString()} on #${codeOf(market)} · YES now ${yesAfter}%`
-    : `✅ ${outcome} ₦${amount.toLocaleString()} on #${codeOf(market)} · YES now ${yesAfter}%\nBalance: ₦${bal.toLocaleString()}`);
+    ? `Done. ${outcome} ₦${amount.toLocaleString()} on #${codeOf(market)}. YES is now ${yesAfter}%.`
+    : `Done. ${outcome} ₦${amount.toLocaleString()} on #${codeOf(market)}. YES is now ${yesAfter}%.\nBalance: ₦${bal.toLocaleString()}`);
 }
