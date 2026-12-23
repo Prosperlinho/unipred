@@ -183,3 +183,36 @@ export function quotedQuestionCode(quoted: string): string {
     s.match(/which side for\s+#?([A-Z0-9]{2,10})\b/i)?.[1] ||
     s.match(/how much (?:on|for)\s+#?([A-Z0-9]{2,10})\b/i)?.[1] || "").toUpperCase();
 }
+
+export interface ClearTrade { outcome: "YES" | "NO"; amountNaira: number; code: string | null }
+
+/**
+ * Clear trade shapes only. These skip the model entirely, which is the
+ * biggest reply delay in the group. Anything ambiguous returns null
+ * and the agent handles it with the same money guards.
+ * "buy yes 5000" (quoted card), "buy no 2k on #WILBIT",
+ * "put 5000 on yes", "yes 5000 on #WILBIT", "5000 on no".
+ */
+export function parseClearTrade(raw: string, quotedCode = ""): ClearTrade | null {
+  const msg = raw.trim().replace(/\s+/g, " ").replace(/\s+(please|pls)[.!?]*$/i, "");
+  const amt = "(?:₦|ngn\\s*)?(\\d[\\d,]*(?:\\.\\d+)?)\\s*(k)?";
+  const code = "(?:\\s+(?:on\\s+)?#?([a-z0-9]{2,10}))?";
+  const shapes: [RegExp, number, number, number][] = [
+    // [pattern, outcome group, amount group, code group] amount k is next group
+    [new RegExp(`^(?:buy|trade|put|stake|play)\\s+(yes|no)\\s+${amt}${code}[.!?]*$`, "i"), 1, 2, 4],
+    [new RegExp(`^(?:buy|put|stake|play)\\s+${amt}\\s+(?:on\\s+)?(yes|no)${code}[.!?]*$`, "i"), 3, 1, 4],
+    [new RegExp(`^(yes|no)\\s+${amt}${code}[.!?]*$`, "i"), 1, 2, 4],
+    [new RegExp(`^${amt}\\s+on\\s+(yes|no)${code}[.!?]*$`, "i"), 3, 1, 4],
+  ];
+  for (const [re, og, ag, cg] of shapes) {
+    const m = msg.match(re);
+    if (!m) continue;
+    const amountNaira = Math.round(Number(m[ag].replace(/,/g, "")) * (m[ag + 1] ? 1000 : 1));
+    if (!amountNaira || amountNaira < 1) return null;
+    const found = (m[cg] || "").toUpperCase();
+    // A trailing word that is not a code shape is not a market.
+    if (found && /^(YES|NO|PLEASE|PLS|NOW|TODAY)$/.test(found)) return null;
+    return { outcome: m[og].toUpperCase() as "YES" | "NO", amountNaira, code: found || quotedCode || null };
+  }
+  return null;
+}

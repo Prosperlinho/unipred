@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseWhatsAppAgent } from "@/lib/ai";
-import { deterministicWhatsAppIntent, matchRoom, normalizeRoomName, parsePendingFollowUp, quotedQuestionCode } from "@/lib/whatsappParse";
+import { deterministicWhatsAppIntent, matchRoom, normalizeRoomName, parseClearTrade, parsePendingFollowUp, quotedQuestionCode } from "@/lib/whatsappParse";
 
 // 5s markets cooldown, best-effort per server instance (bot also enforces).
 const lastMarketsAt = new Map<string, number>();
@@ -24,6 +24,13 @@ const chatMemory = new Map<string, { at: number; turns: { role: "member" | "unip
 const linkCache = new Map<string, { at: number; userId: string | null }>();
 let mainMarketsCache: { at: number; rows: Record<string, unknown>[] } | null = null;
 let leaderboardCache: { at: number; rows: { rank: number; username: string; profit_kobo: number }[] } | null = null;
+// Per-member market list cache (20s). Plain talk used to refetch room
+// memberships, room markets and room names before every model call.
+// That was 2 to 3 database round trips of pure waiting. Display and
+// agent context can be 20s old. Money stays safe: place_bet_for is
+// authoritative and room membership is rechecked before a room trade.
+const listCache = new Map<string, { at: number; rows: MarketRowCache[] }>();
+type MarketRowCache = Record<string, unknown> & { roomName?: string };
 
 /**
  * WhatsApp group bot endpoint. Auth: x-bot-secret header = WHATSAPP_BOT_SECRET.
@@ -37,7 +44,22 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   // Bot keep-warm ping (every 5 min): importing this route is the cold
   // cost, so answering here keeps the function warm for real messages.
-  if (body?.warm) return Response.json({ ok: true });
+  if (body?.warm) {
+    // Prefetch the two public caches so the first real message after a
+    // quiet spell does not pay the database round trips either.
+    try {
+      const warmAdmin = createAdminClient();
+      const cols = "id,question,stake_yes_kobo,stake_no_kobo,closes_at,room_id,code,traders,engine,pool_yes,pool_no,volume_kobo";
+      const [markets, board] = await Promise.all([
+        warmAdmin.from("markets").select(cols).eq("status", "open").is("room_id", null)
+          .gt("closes_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(8),
+        warmAdmin.rpc("leaderboard", { p_period: "week", p_school: null, p_limit: 10 }),
+      ]);
+      if (markets.data) mainMarketsCache = { at: Date.now(), rows: markets.data as Record<string, unknown>[] };
+      if (board.data) leaderboardCache = { at: Date.now(), rows: board.data as { rank: number; username: string; profit_kobo: number }[] };
+    } catch { /* warm is best effort */ }
+    return Response.json({ ok: true });
+  }
   const { phone, text, message_id, is_group, quoted_text, chat_id } = body;
   const quotedCode = quotedQuestionCode(String(quoted_text ?? ""));
   const cleanPhone = String(phone ?? "").replace(/\D/g, "");
@@ -128,8 +150,13 @@ export async function POST(req: Request) {
   // parallel. This saves one full DB round trip on every message.
   const cachedLink = linkCache.get(cleanPhone);
   const linkFresh = cachedLink && Date.now() - cachedLink.at < 60_000;
+  // Dedupe write only where a duplicate could move money or state.
+  // Chat and view replies are deduped in the bot runner by message id.
+  // Skipping this write saves a database round trip on most messages.
+  const actionable = bang || /\b(buy|trade|stake|put|create|join|link)\b/i.test(msg)
+    || /^(yes|no|yeah|nah)\b/i.test(msg) || /\d/.test(msg);
   const [dedupe, linkRow] = await Promise.all([
-    message_id
+    message_id && actionable
       ? admin.from("whatsapp_processed_messages").insert({ message_id: String(message_id).slice(0, 200) })
       : Promise.resolve({ error: null }),
     linkFresh
@@ -172,7 +199,7 @@ export async function POST(req: Request) {
   // Loading it for every command added several DB round trips to !balance,
   // !room, link and help — that is most of the reply lag when many members
   // call the bot at once.
-  const loadList = async (): Promise<MarketRow[]> => {
+  const loadListFresh = async (): Promise<MarketRow[]> => {
     // Main markets and the sender's room memberships are independent.
     // Fetch both at once. Main list is cached 15s (display prices only.
     // Trades recheck membership and place_bet_for does the money math).
@@ -209,6 +236,16 @@ export async function POST(req: Request) {
     }
     return ensured;
   };
+  const loadList = async (): Promise<MarketRow[]> => {
+    const key = senderLink?.user_id ?? "public";
+    const hit = listCache.get(key);
+    if (hit && Date.now() - hit.at < 20_000)
+      return hit.rows.map((m) => ({ ...(m as unknown as MarketRow) }));
+    const rows = await loadListFresh();
+    listCache.set(key, { at: Date.now(), rows: rows as unknown as MarketRowCache[] });
+    if (listCache.size > 500) listCache.delete(listCache.keys().next().value as string);
+    return rows;
+  };
   // Weekly leaderboard, cached 30s. It is a read-only display.
   const weeklyLeaderboard = async () => {
     if (leaderboardCache && Date.now() - leaderboardCache.at < 30_000) return leaderboardCache.rows;
@@ -221,7 +258,7 @@ export async function POST(req: Request) {
   // Eight short rows beat sixteen long ones for speed and cost.
   const agentMarkets = (list: MarketRow[]) =>
     [...list].sort((a, b) => Number(codeOf(b) === quotedCode) - Number(codeOf(a) === quotedCode))
-      .slice(0, 8).map((m) => ({ code: codeOf(m), question: m.question.slice(0, 90), yesPercent: yesPct(m) }));
+      .slice(0, 6).map((m) => ({ code: codeOf(m), question: m.question.slice(0, 80), yesPercent: yesPct(m) }));
 
   // Resolve a room the sender belongs to, by invite code or name.
   // Members-only: a room the sender is not in is never listed or leaked.
@@ -418,6 +455,7 @@ export async function POST(req: Request) {
     // instead of letting the agent chat around it.
     if (followUp && (quotedCode || (followUp.outcome && followUp.amountNaira)))
       return blockedUnlinked("trading");
+    if (parseClearTrade(msg, quotedCode)) return blockedUnlinked("trading");
     const canonical = deterministicWhatsAppIntent(msg) ?? msg;
     const marketsView = canonical.match(/^(?:markets|list)(?:\s+(?:in\s+)?(.+))?$/i);
     if (marketsView) {
@@ -479,6 +517,32 @@ export async function POST(req: Request) {
   // See lib/whatsappParse.ts for the covered shapes + parser tests.
   const deterministic = deterministicWhatsAppIntent(msg);
   if (deterministic) msg = deterministic;
+
+  // Clear trades and common market questions skip the model. The model
+  // call is the slowest part of a group reply, often several seconds.
+  if (!bang) {
+    const clear = parseClearTrade(msg, quotedCode);
+    if (clear) {
+      if (!clear.code) return askMissing({ outcome: clear.outcome, amount_naira: clear.amountNaira });
+      const list = await loadList();
+      const market = list.find((x) => codeOf(x) === clear.code);
+      if (!market) return reply(`No open market #${clear.code} for you. It may have closed. Reply "show markets".`);
+      return reply(await executeTrade(market, clear.outcome, clear.amountNaira));
+    }
+    if (/^(how does (this|it|unipred) work|how do i (trade|play|start))\??$/i.test(msg))
+      return reply("Pick a market. Reply to its card with \"buy yes 5000\" or \"buy no 5000\". YES pays if it happens. NO pays if it does not. Reply \"show markets\" to start.");
+    const opinion = msg.match(/^(?:what do you think(?: about)?|your (?:take|view)(?: on)?|price of|how much is)\s+(?:the\s+)?#?([a-z0-9]{2,10})\s*(?:market)?\??$/i)
+      || (quotedCode && /^(what do you think|your (take|view)|price\??|odds\??)$/i.test(msg) ? [msg, quotedCode] : null);
+    if (opinion) {
+      const list = await loadList();
+      const market = list.find((x) => codeOf(x) === opinion[1].toUpperCase());
+      if (market) {
+        const yes = yesPct(market);
+        const read = yes >= 65 ? "Most people here think it happens." : yes <= 35 ? "Most people here doubt it." : "The group is split on it.";
+        return reply(`#${codeOf(market)} YES is at ${yes}%. ${read} You buying, or just watching?`);
+      }
+    }
+  }
 
   if (!bang && !/^(markets(\s+.*)?|list|help|balance|rooms|info|leaderboard(\s+.*)?|room (create|join)\s+.*|create room\s+.*|join room\s+.*|market\s+.*|create market\s+.*|trade\s+.*)$/i.test(msg)) {
     const list = await loadList();

@@ -29,6 +29,7 @@ let restartTimer = null;
 let lastCloseCode = null;
 const lastReplyAt = new Map();
 const chatQueues = new Map();
+const seenIds = new Set();
 
 function textOf(msg) {
   const m = msg.message;
@@ -121,11 +122,24 @@ async function start() {
   sock.ev.on("messages.upsert", ({ messages, type }) => {
     if (type !== "notify") return;
     for (const msg of messages) {
+      // Redelivery dedupe here, so the API can skip its dedupe write
+      // for chat and view messages.
+      const id = msg.key.id || "";
+      if (id) {
+        if (seenIds.has(id)) continue;
+        seenIds.add(id);
+        if (seenIds.size > 2000) seenIds.delete(seenIds.values().next().value);
+      }
       const jid = msg.key.remoteJid || "";
+      // Queue per member, not per group. One slow model reply used to
+      // block every other member in Kingsmen behind it. Order still
+      // holds for each member, which is what pending trades need.
+      const sender = msg.key.participantAlt || msg.key.participant || jid;
+      const queueKey = `${jid}|${sender}`;
       const run = () => handleMessage(msg);
-      const queued = (chatQueues.get(jid) || Promise.resolve()).then(run, run);
-      chatQueues.set(jid, queued);
-      queued.finally(() => { if (chatQueues.get(jid) === queued) chatQueues.delete(jid); });
+      const queued = (chatQueues.get(queueKey) || Promise.resolve()).then(run, run);
+      chatQueues.set(queueKey, queued);
+      queued.finally(() => { if (chatQueues.get(queueKey) === queued) chatQueues.delete(queueKey); });
     }
   });
 
@@ -202,7 +216,19 @@ async function start() {
         }
 
         if (!isGroup) sock.sendPresenceUpdate("composing", remoteJid).catch(() => {});
-        const reply = await askApi(phone, text, msg.key.id, isGroup, quotedText, remoteJid);
+        // Blue ticks at once, then keep typing alive. WhatsApp typing
+        // expires in seconds, so a slow model reply looked like silence.
+        sock.readMessages([msg.key]).catch(() => {});
+        const typing = setInterval(() => {
+          sock.sendPresenceUpdate("composing", remoteJid).catch(() => {});
+        }, 4000);
+        let reply;
+        try {
+          reply = await askApi(phone, text, msg.key.id, isGroup, quotedText, remoteJid);
+        } finally {
+          clearInterval(typing);
+          sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
+        }
         if (reply) await sock.sendMessage(remoteJid, { text: reply }, { quoted: msg });
       } catch (e) {
         console.error("message error:", e.message);
@@ -255,7 +281,7 @@ if (SECRET) start().catch((e) => {
 // counts as inbound traffic and keeps it awake. One free service kept
 // awake uses ~730 of the 750 free instance hours/month.
 const SELF_URL = process.env.RENDER_EXTERNAL_URL;
-setInterval(() => {
+const keepAlive = () => {
   if (SELF_URL) fetch(SELF_URL).catch((e) => console.error("keep-alive ping failed:", e.message));
   // Keep the Vercel function warm too. A cold route import was adding
   // seconds to the first reply after a quiet spell.
@@ -265,4 +291,6 @@ setInterval(() => {
     body: JSON.stringify({ warm: true }),
     signal: AbortSignal.timeout(15_000),
   }).catch(() => {});
-}, 5 * 60 * 1000);
+};
+keepAlive();
+setInterval(keepAlive, 4 * 60 * 1000);
