@@ -24,6 +24,9 @@ if (!SECRET) {
 
 let latestQr = null;
 let connected = false;
+let activeSock = null;
+let restartTimer = null;
+let lastCloseCode = null;
 const lastReplyAt = new Map();
 
 function textOf(msg) {
@@ -62,8 +65,23 @@ async function start() {
   }
   const { state, saveCreds } = auth;
   const { version } = await fetchLatestBaileysVersion();
+  // One socket at a time: a leftover socket from before a reconnect
+  // fights the new one (440 connectionReplaced) and both go silent.
+  try { activeSock?.end(undefined); } catch {}
   const sock = makeWASocket({ version, auth: state, logger: pino({ level: "silent" }) });
-  sock.ev.on("creds.update", saveCreds);
+  activeSock = sock;
+  sock.ev.on("creds.update", () => { saveCreds().catch((e) => console.error("saveCreds failed:", e.message)); });
+
+  const scheduleRestart = (delay) => {
+    if (restartTimer) return;
+    restartTimer = setTimeout(async () => {
+      restartTimer = null;
+      // Wait for queued pairing writes to land before re-reading them —
+      // restarting on stale unpaired creds after a QR scan loops forever.
+      try { await auth.flush?.(); } catch {}
+      start().catch((e) => console.error(e));
+    }, delay);
+  };
 
   sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
     if (qr) {
@@ -77,7 +95,9 @@ async function start() {
     }
     if (connection === "close") {
       connected = false;
+      if (sock !== activeSock) return; // stale socket, already replaced
       const code = lastDisconnect?.error?.output?.statusCode;
+      lastCloseCode = code ?? null;
       if (code === DisconnectReason.loggedOut) {
         latestQr = null;
         console.error("Logged out. Clearing stored pairing and showing a fresh QR.");
@@ -85,14 +105,14 @@ async function start() {
         // retried forever. Clear them and restart into pairing mode.
         (async () => {
           try { await auth.clearAll?.(); } catch (e) { console.error("clear pairing failed:", e.message); }
-          setTimeout(() => start().catch((e) => console.error(e)), 1000);
+          scheduleRestart(1000);
         })();
         return;
       }
       // 515 restartRequired right after a QR scan is normal — reconnect
       // with the saved credentials instead of dying.
       console.log(`Connection closed (${code ?? "?"}), reconnecting…`);
-      setTimeout(() => start().catch((e) => console.error(e)), code === 515 ? 0 : 3000);
+      scheduleRestart(code === 515 ? 500 : 3000);
     }
   });
 
@@ -204,7 +224,7 @@ http
         ? "UniPred bot is missing WHATSAPP_BOT_SECRET. In Render: Environment → add WHATSAPP_BOT_SECRET (same value as in Vercel) → save and redeploy. Then refresh this page for the QR."
         : connected
           ? "UniPred bot connected. Add this number to your group; members reply to its messages or tag it and talk normal."
-          : "UniPred bot starting. Refresh in a few seconds for the QR.",
+          : `UniPred bot starting/reconnecting${lastCloseCode ? ` (last close code ${lastCloseCode})` : ""}. Refresh in a few seconds for the QR. If this stays for minutes, screenshot Render Logs.`,
     );
   })
   .listen(process.env.PORT || 3000);

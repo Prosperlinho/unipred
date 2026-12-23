@@ -76,7 +76,22 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
     return rowKeys.map((k) => cache.get(k));
   }
 
-  async function writeRows(entries) {
+  // Writes are serialised through one queue. Baileys fires creds.update
+  // and keys.set without awaiting them, and right after a QR scan it
+  // closes with 515 (restartRequired) almost immediately — if the
+  // restart re-read the database before the paired creds POST landed,
+  // it reconnected with the old unpaired creds and looped silently.
+  // flush() lets the runner wait for every queued write before restart.
+  let writeQueue = Promise.resolve();
+  function enqueue(task) {
+    const run = writeQueue.then(task, task);
+    // A failed write must not crash the bot (unhandled rejection) or
+    // poison the queue; the next creds.update rewrites the full creds.
+    writeQueue = run.catch((e) => console.error("auth write failed:", e.message));
+    return writeQueue;
+  }
+
+  async function writeRowsNow(entries) {
     // entries: { rowKey: value | null } — null deletes.
     const encrypted = {};
     for (const [k, v] of Object.entries(entries)) {
@@ -86,12 +101,16 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
     await call({ action: "set", entries: encrypted });
   }
 
+  function writeRows(entries) {
+    return enqueue(() => writeRowsNow(entries));
+  }
+
   // Probe first: if the table/migration is not there yet the endpoint
   // answers 503 and the caller falls back to local files, so deploying
   // this before running the SQL is no worse than today.
   const [storedCreds] = await readRows([rowKey("creds")]);
   const creds = storedCreds || initAuthCreds();
-  if (!storedCreds) await writeRows({ [rowKey("creds")]: creds });
+  if (!storedCreds) await writeRowsNow({ [rowKey("creds")]: creds });
 
   return {
     state: {
@@ -120,7 +139,7 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
         },
         clear: async () => {
           cache.clear();
-          await call({ action: "clear" });
+          await enqueue(() => call({ action: "clear" }));
         },
       },
     },
@@ -129,7 +148,9 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
     },
     clearAll: async () => {
       cache.clear();
-      await call({ action: "clear" });
+      await enqueue(() => call({ action: "clear" }));
     },
+    // Resolves when every queued auth write has landed in the database.
+    flush: () => writeQueue,
   };
 }
