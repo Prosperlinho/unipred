@@ -61,13 +61,25 @@ export function FormMessage({ error, message }: { error?: string; message?: stri
   return null;
 }
 
-export function AuthCard({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
+export function AuthCard({
+  title,
+  subtitle,
+  wide = false,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  wide?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className="mx-auto w-full max-w-md px-4 py-10">
-      <div className="rounded-2xl border border-line bg-card/60 p-6">
-        <h1 className="font-serif text-2xl text-white">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
-        <div className="mt-6">{children}</div>
+    <div className={`mx-auto w-full px-4 py-8 sm:py-12 ${wide ? "max-w-2xl" : "max-w-md"}`}>
+      <div className="rounded-3xl border border-line bg-card/70 shadow-sm">
+        <div className="space-y-1.5 p-6 pb-0 sm:p-8 sm:pb-0">
+          <h1 className="font-serif text-3xl leading-none tracking-tight text-white">{title}</h1>
+          {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
+        </div>
+        <div className="p-6 sm:p-8">{children}</div>
       </div>
     </div>
   );

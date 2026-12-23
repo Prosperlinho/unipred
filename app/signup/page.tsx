@@ -17,7 +17,7 @@ export default async function SignupPage() {
   const maxDob = cutoff.toISOString().slice(0, 10);
 
   return (
-    <AuthCard title="Join UniPred" subtitle={bonus ? `Sign up and get ${bonus} to play with.` : "Predict what happens on your campus."}>
+    <AuthCard wide title="Join UniPred" subtitle={bonus ? `Sign up and get ${bonus} to play with.` : "Predict what happens on your campus."}>
       <SignupForm schools={schools} maxDob={maxDob} />
     </AuthCard>
   );
