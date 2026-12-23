@@ -80,48 +80,99 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
     return rowKeys.map((k) => cache.get(k));
   }
 
-  // Writes are serialised through one queue. Baileys fires creds.update
-  // and keys.set without awaiting them, and right after a QR scan it
-  // closes with 515 (restartRequired) almost immediately — if the
-  // restart re-read the database before the paired creds POST landed,
-  // it reconnected with the old unpaired creds and looped silently.
-  // flush() lets the runner wait for every queued write before restart.
+  // Writes are coalesced and serialised. Baileys fires keys.set for
+  // every signal session it touches: decrypting one busy group message
+  // and encrypting one group reply can mean dozens of calls. The old
+  // one-HTTP-POST-per-call queue fell minutes behind, and because
+  // keys.set waited up to 2.5s each inside the send path, group sends
+  // timed out at 10s, retried, timed out again, and every queued
+  // message hit the 35s watchdog (Render logs 2026-12-23 22:15).
+  // Now: cache updates synchronously, entries merge into one pending
+  // batch, one POST per batch, and keys.set never waits on HTTP.
+  // Only creds writes wait (pairing protection after a QR scan).
   let writeQueue = Promise.resolve();
-  function enqueue(task) {
-    const run = writeQueue.then(task, task);
-    // A failed write must not crash the bot (unhandled rejection) or
-    // poison the queue; the next creds.update rewrites the full creds.
-    writeQueue = run.catch((e) => console.error("auth write failed:", e.message));
+  let pendingEntries = {};
+  let pendingWaiters = [];
+  let flushTimer = null;
+  let writesFlushed = 0;
+  let lastWriteMs = null;
+  let lastWriteError = null;
+
+  function flushPending() {
+    if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+    const entries = pendingEntries;
+    const waiters = pendingWaiters;
+    pendingEntries = {};
+    pendingWaiters = [];
+    if (!Object.keys(entries).length) { waiters.forEach((w) => w()); return writeQueue; }
+    const run = writeQueue.then(async () => {
+      const t0 = Date.now();
+      await call({ action: "set", entries });
+      writesFlushed += 1;
+      lastWriteMs = Date.now() - t0;
+      lastWriteError = null;
+    }, async () => {
+      const t0 = Date.now();
+      await call({ action: "set", entries });
+      writesFlushed += 1;
+      lastWriteMs = Date.now() - t0;
+      lastWriteError = null;
+    });
+    writeQueue = run.catch((e) => {
+      lastWriteError = e.message;
+      console.error("auth write failed:", e.message);
+    });
+    writeQueue.then(() => waiters.forEach((w) => w()));
     return writeQueue;
   }
 
-  function writeRows(entries) {
-    // entries: { rowKey: value | null } — null deletes. Cache and
-    // encrypt synchronously so reads in this process are always fresh;
-    // only the HTTP write is queued. The returned promise resolves
-    // when the write lands OR after 2.5s, whichever is first: Baileys
-    // awaits keys.set inside encrypt/send, so a slow database must
-    // never hold a group reply hostage. The write stays queued and
-    // flush() still waits for it before a restart, which is what
-    // protects pairing after a QR scan (515 restart).
+  function enqueue(task) {
+    const run = writeQueue.then(task, task);
+    writeQueue = run.catch((e) => {
+      lastWriteError = e.message;
+      console.error("auth write failed:", e.message);
+    });
+    return writeQueue;
+  }
+
+  function writeRows(entries, waitMs = 0) {
     const encrypted = {};
     for (const [k, v] of Object.entries(entries)) {
       cache.set(k, v);
       encrypted[k] = v === null ? null : encrypt(v);
     }
-    const landed = enqueue(() => call({ action: "set", entries: encrypted }));
+    Object.assign(pendingEntries, encrypted);
+    const landed = new Promise((resolve) => pendingWaiters.push(resolve));
+    if (flushTimer) clearTimeout(flushTimer);
+    // Creds writes flush at once; session writes batch for 200ms.
+    flushTimer = setTimeout(flushPending, waitMs > 0 ? 0 : 200);
+    if (!waitMs) return Promise.resolve();
     return Promise.race([
       landed,
-      new Promise((resolve) => setTimeout(resolve, 2_500)),
+      new Promise((resolve) => setTimeout(resolve, waitMs)),
     ]);
   }
 
-  // Probe first: if the table/migration is not there yet the endpoint
-  // answers 503 and the caller falls back to local files, so deploying
-  // this before running the SQL is no worse than today.
+  // Preload every stored row into cache in one call. Group sends need
+  // signal sessions for many participants; a cache miss per session
+  // meant an HTTP round trip inside encryption, which is how sends
+  // hung past their cap. After preload, keys.get is memory-only.
+  // Probe doubles as migration check: 503 means table not run yet and
+  // the caller falls back to local files.
+  try {
+    const { entries } = await call({ action: "list" });
+    for (const [k, stored] of Object.entries(entries || {})) {
+      try { cache.set(k, decrypt(stored)); } catch { cache.set(k, null); }
+    }
+    console.log(`Pairing store preloaded ${cache.size} rows.`);
+  } catch (e) {
+    if (!/auth API 400/.test(e.message)) throw e;
+    // Older website without list action: fall through to creds probe.
+    console.error("auth list unsupported, using per-key reads.");
+  }
   const [storedCreds] = await readRows([rowKey("creds")]);
   const creds = storedCreds || initAuthCreds();
-  if (!storedCreds) await writeRows({ [rowKey("creds")]: creds });
+  if (!storedCreds) await writeRows({ [rowKey("creds")]: creds }, 2_500);
 
   return {
     state: {
@@ -150,21 +201,30 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
         },
         clear: async () => {
           cache.clear();
+          pendingEntries = {};
           await enqueue(() => call({ action: "clear" }));
         },
       },
     },
     saveCreds: async () => {
-      await writeRows({ [rowKey("creds")]: creds });
+      await writeRows({ [rowKey("creds")]: creds }, 2_500);
     },
+    stats: () => ({
+      cachedRows: cache.size,
+      pendingWrites: Object.keys(pendingEntries).length,
+      writesFlushed,
+      lastWriteMs,
+      lastWriteError,
+    }),
     clearAll: async () => {
       cache.clear();
+      pendingEntries = {};
       await enqueue(() => call({ action: "clear" }));
     },
     // Resolves when every queued auth write has landed, capped at 10s
     // so a stuck write can never block a restart forever.
     flush: () => Promise.race([
-      writeQueue,
+      flushPending(),
       new Promise((resolve) => setTimeout(resolve, 10_000)),
     ]),
   };

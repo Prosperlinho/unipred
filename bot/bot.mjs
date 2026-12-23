@@ -31,6 +31,10 @@ let authStore = "unknown";
 let lastMessageAt = null;
 let lastReplyAtMs = null;
 let lastError = null;
+let lastApiMs = null;
+let lastApiStatus = null;
+let lastSendMs = null;
+let authStats = null;
 const startedAt = Date.now();
 const lastReplyAt = new Map();
 const chatQueues = new Map();
@@ -47,15 +51,24 @@ function phoneOf(jid) {
 }
 
 async function askApi(phone, text, messageId, isGroup, quotedText, chatId) {
-  const res = await fetch(API, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-bot-secret": SECRET },
-    body: JSON.stringify({ phone, text, message_id: messageId, is_group: !!isGroup, quoted_text: quotedText || "", chat_id: chatId || "" }),
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!res.ok) throw new Error(`API ${res.status}`);
-  const data = await res.json();
-  return data.reply ?? null;
+  const t0 = Date.now();
+  try {
+    const res = await fetch(API, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-bot-secret": SECRET },
+      body: JSON.stringify({ phone, text, message_id: messageId, is_group: !!isGroup, quoted_text: quotedText || "", chat_id: chatId || "" }),
+      // 15s hard cap. No cap here plus a slow route once held the
+      // per-member queue until the watchdog on every message.
+      signal: AbortSignal.timeout(15_000),
+    });
+    lastApiStatus = res.status;
+    if (!res.ok) throw new Error(`API ${res.status}`);
+    const data = await res.json();
+    return data.reply ?? null;
+  } finally {
+    lastApiMs = Date.now() - t0;
+    console.log(`api status=${lastApiStatus ?? "timeout"} ms=${lastApiMs}`);
+  }
 }
 
 async function start() {
@@ -74,6 +87,7 @@ async function start() {
     auth = await useMultiFileAuthState("auth");
   }
   const { state, saveCreds } = auth;
+  authStats = auth.stats || null;
   // This fetches from GitHub raw on every start. If it failed, start()
   // threw and nothing retried: status page said starting forever and
   // keep-alive kept the dead process awake so Render never restarted
@@ -155,6 +169,20 @@ async function start() {
       // Queue per member, not per group. One slow model reply used to
       // block every other member in Kingsmen behind it. Order still
       // holds for each member, which is what pending trades need.
+      // Untagged casual group chat never enters a queue. It used to
+      // queue behind hung sends from the same member, then each one
+      // tripped the watchdog log and looked like a total deadlock.
+      const rawText = textOf(msg);
+      if (jid.endsWith("@g.us") && rawText && !/^!/.test(rawText.trim())) {
+        const ctx0 = msg.message?.extendedTextMessage?.contextInfo || {};
+        const userPart0 = (j) => String(j || "").split("@")[0].split(":")[0];
+        const botUsers0 = new Set([activeSock?.user?.id, activeSock?.user?.lid].filter(Boolean).map(userPart0));
+        const forBot = !!ctx0.quotedMessage && [ctx0.participant, ctx0.participantAlt].some((j) => j && botUsers0.has(userPart0(j)))
+          || (ctx0.mentionedJid || []).some((j) => botUsers0.has(userPart0(j)))
+          || /@unipred\b/i.test(rawText) || /^unipred\b/i.test(rawText) || /^\/trade\b/i.test(rawText)
+          || [...botUsers0].some((u) => u && rawText.includes("@" + u));
+        if (!forBot) continue;
+      }
       const sender = msg.key.participantAlt || msg.key.participant || jid;
       const queueKey = `${jid}|${sender}`;
       // Watchdog: one stuck message must never block this member forever.
@@ -164,9 +192,9 @@ async function start() {
       const run = () => Promise.race([
         handleMessage(msg),
         new Promise((resolve) => setTimeout(() => {
-          console.error(`queue watchdog: message ${id} exceeded 35s, releasing queue`);
+          console.error(`queue watchdog: message ${id} exceeded 45s, releasing queue`);
           resolve();
-        }, 35_000)),
+        }, 45_000)),
       ]);
       const queued = (chatQueues.get(queueKey) || Promise.resolve()).then(run, run);
       chatQueues.set(queueKey, queued);
@@ -279,14 +307,22 @@ async function start() {
         // and vanishing.
         if (!reply && isGroup) reply = "I heard you. Say that again, or reply \"show markets\".";
         if (reply) {
-          lastReplyAtMs = Date.now();
-          // sendMessage can hang on a half-open socket. Cap it, then
-          // retry once without the quote.
-          const send = (opts) => Promise.race([
-            sock.sendMessage(remoteJid, { text: reply }, opts),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("send timeout")), 10_000)),
-          ]);
-          try { await send({ quoted: msg }); } catch { await send(undefined); }
+          // One send attempt, 20s cap, no retry. Retrying a timed-out
+          // group send re-encrypts for every participant and doubles
+          // the hang; the message may also still land, so a retry can
+          // duplicate. Send timing is logged so logs separate API time
+          // from WhatsApp send time.
+          const sendT0 = Date.now();
+          try {
+            await Promise.race([
+              sock.sendMessage(remoteJid, { text: reply }, { quoted: msg }),
+              new Promise((_, reject) => setTimeout(() => reject(new Error("send timeout")), 20_000)),
+            ]);
+            lastReplyAtMs = Date.now();
+          } finally {
+            lastSendMs = Date.now() - sendT0;
+            console.log(`send ms=${lastSendMs} group=${isGroup}`);
+          }
         }
       } catch (e) {
         lastError = e.message;
@@ -294,16 +330,21 @@ async function start() {
         // Never fail silently: a 401 means the Render and Vercel secrets
         // don't match, anything else means the site/API is unreachable.
         // Naming it in the reply saves a round of guessing.
-        try {
-          const hint = /API 401/.test(e.message)
-            ? "the bot secret in Render doesn't match the one in Vercel"
-            : "UniPred didn't answer";
-          await sock.sendMessage(
-            remoteJid,
-            { text: `I heard you, but ${hint}. Tell the admin. Your trade was not placed.` },
-            { quoted: msg },
-          );
-        } catch {}
+        if (!/send timeout/.test(e.message)) {
+          try {
+            const hint = /API 401/.test(e.message)
+              ? "the bot secret in Render doesn't match the one in Vercel"
+              : "UniPred didn't answer";
+            await Promise.race([
+              sock.sendMessage(
+                remoteJid,
+                { text: `I heard you, but ${hint}. Tell the admin. Your trade was not placed.` },
+                { quoted: msg },
+              ),
+              new Promise((resolve) => setTimeout(resolve, 5_000)),
+            ]);
+          } catch {}
+        }
       }
   }
 }
@@ -319,6 +360,8 @@ http
         lastMessageAt: lastMessageAt ? new Date(lastMessageAt).toISOString() : null,
         lastReplyAt: lastReplyAtMs ? new Date(lastReplyAtMs).toISOString() : null,
         queues: chatQueues.size,
+        lastApiMs, lastApiStatus, lastSendMs,
+        auth: authStats ? authStats() : null,
         qrPending: !!latestQr && !connected,
       }));
     }

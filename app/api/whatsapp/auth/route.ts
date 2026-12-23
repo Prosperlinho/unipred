@@ -32,6 +32,16 @@ export async function POST(req: Request) {
     return Response.json({ entries });
   }
 
+  if (body.action === "list") {
+    // Boot preload: bot caches every row so signal-session reads in
+    // the send path never wait on HTTP. Secret-gated, ciphertext only.
+    const { data, error } = await admin.from(table).select("key,value").limit(2000);
+    if (error) return Response.json({ error: "auth store unavailable" }, { status: 503 });
+    const entries: Record<string, string> = {};
+    for (const row of data ?? []) entries[row.key] = row.value;
+    return Response.json({ entries });
+  }
+
   if (body.action === "set") {
     const raw = body.entries && typeof body.entries === "object" ? body.entries : {};
     const upserts = [];
