@@ -35,11 +35,11 @@ function phoneOf(jid) {
   return jid.split("@")[0].split(":")[0].replace(/\D/g, "") || null;
 }
 
-async function askApi(phone, text, messageId, isGroup, quotedText) {
+async function askApi(phone, text, messageId, isGroup, quotedText, chatId) {
   const res = await fetch(API, {
     method: "POST",
     headers: { "content-type": "application/json", "x-bot-secret": SECRET },
-    body: JSON.stringify({ phone, text, message_id: messageId, is_group: !!isGroup, quoted_text: quotedText || "" }),
+    body: JSON.stringify({ phone, text, message_id: messageId, is_group: !!isGroup, quoted_text: quotedText || "", chat_id: chatId || "" }),
   });
   if (!res.ok) throw new Error(`API ${res.status}`);
   const data = await res.json();
@@ -149,7 +149,7 @@ async function start() {
           lastReplyAt.set(phone, now);
         }
 
-        const reply = await askApi(phone, text, msg.key.id, isGroup, quotedText);
+        const reply = await askApi(phone, text, msg.key.id, isGroup, quotedText, remoteJid);
         if (reply) await sock.sendMessage(remoteJid, { text: reply }, { quoted: msg });
       } catch (e) {
         console.error("message error:", e.message);

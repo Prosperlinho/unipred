@@ -1,10 +1,17 @@
 import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseWhatsAppAgent } from "@/lib/ai";
-import { deterministicWhatsAppIntent, matchRoom, normalizeRoomName } from "@/lib/whatsappParse";
+import { deterministicWhatsAppIntent, matchRoom, normalizeRoomName, parsePendingFollowUp, quotedQuestionCode } from "@/lib/whatsappParse";
 
 // 5s markets cooldown, best-effort per server instance (bot also enforces).
 const lastMarketsAt = new Map<string, number>();
+
+// Pending clarifying-question state, keyed phone|chat. DB table
+// whatsapp_pending_intents (migration 0039) is the durable store; this
+// in-memory copy keeps the flow working before the migration is run
+// and if a DB write fails. 10-minute expiry either way.
+type PendingIntent = { user_id: string; market_id: string | null; code: string | null; outcome: "YES" | "NO" | null; amount_naira: number | null; expires_at: string };
+const pendingMemory = new Map<string, PendingIntent>();
 
 /**
  * WhatsApp group bot endpoint. Auth: x-bot-secret header = WHATSAPP_BOT_SECRET.
@@ -15,9 +22,13 @@ const lastMarketsAt = new Map<string, number>();
 export async function POST(req: Request) {
   if (!process.env.WHATSAPP_BOT_SECRET || req.headers.get("x-bot-secret") !== process.env.WHATSAPP_BOT_SECRET)
     return Response.json({ error: "unauthorized" }, { status: 401 });
-  const { phone, text, message_id, is_group, quoted_text } = await req.json().catch(() => ({}));
-  const quotedCode = (String(quoted_text ?? "").match(/#([A-Z0-9]{2,10})\b/)?.[1] ?? "").toUpperCase();
+  const { phone, text, message_id, is_group, quoted_text, chat_id } = await req.json().catch(() => ({}));
+  const quotedCode = quotedQuestionCode(String(quoted_text ?? ""));
   const cleanPhone = String(phone ?? "").replace(/\D/g, "");
+  // Conversation state is per member + chat: a pending question in
+  // Kingsmen must not be answered by a "yes" in another group/DM.
+  const chatKey = chat_id ? createHash("sha256").update(String(chat_id)).digest("hex").slice(0, 32) : (is_group ? "group" : "dm");
+  const pendingKey = `${cleanPhone}|${chatKey}`;
   // Members naturally type "/create room ..." after tagging the bot.
   const rawMsg = String(text ?? "").trim();
   const bang = rawMsg.startsWith("!");
@@ -159,6 +170,68 @@ export async function POST(req: Request) {
       : `🏠 ${room.name} — no open markets yet. Reply: "create market in ${room.name}: will ...? 3d"`);
   };
 
+
+  // --- Pending clarifying-question state (10 min, per member + chat) ---
+  const savePending = async (partial: Partial<PendingIntent>) => {
+    if (!senderLink) return;
+    const row: PendingIntent = {
+      user_id: senderLink.user_id,
+      market_id: partial.market_id ?? null,
+      code: partial.code ?? null,
+      outcome: partial.outcome ?? null,
+      amount_naira: partial.amount_naira ?? null,
+      expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+    };
+    pendingMemory.set(pendingKey, row);
+    await admin.from("whatsapp_pending_intents").upsert({ phone: cleanPhone, chat_id: chatKey, ...row, updated_at: new Date().toISOString() });
+  };
+  const clearPending = async () => {
+    pendingMemory.delete(pendingKey);
+    await admin.from("whatsapp_pending_intents").delete().eq("phone", cleanPhone).eq("chat_id", chatKey);
+  };
+  const loadPending = async (): Promise<PendingIntent | null> => {
+    let row = pendingMemory.get(pendingKey) ?? null;
+    if (!row) {
+      const { data } = await admin.from("whatsapp_pending_intents").select("user_id,market_id,code,outcome,amount_naira,expires_at")
+        .eq("phone", cleanPhone).eq("chat_id", chatKey).maybeSingle();
+      row = (data as PendingIntent | null) ?? null;
+      if (row) pendingMemory.set(pendingKey, row);
+    }
+    if (!row) return null;
+    if (new Date(row.expires_at).getTime() < Date.now() || (senderLink && row.user_id !== senderLink.user_id)) {
+      await clearPending();
+      return null;
+    }
+    return row;
+  };
+  // One trade path for agent, pending follow-up and !trade: room
+  // membership rechecked, balance never shown in group.
+  const executeTrade = async (market: MarketRow, outcome: "YES" | "NO", amount: number) => {
+    if (market.room_id) {
+      const { data: mem } = await admin.from("room_members").select("room_id").eq("room_id", market.room_id).eq("user_id", senderLink!.user_id).maybeSingle();
+      if (!mem) return "You're not in that room. Join first with the invite code: !room join CODE";
+    }
+    const { data, error } = await admin.rpc("place_bet_for", {
+      p_user: senderLink!.user_id, p_market: market.id, p_outcome: outcome, p_amount_kobo: Math.round(amount * 100),
+    });
+    if (error) return `❌ ${error.message}`;
+    const yesAfter = yesAfterPct(market, outcome, amount);
+    const bal = Number((data as { balance_kobo?: number })?.balance_kobo ?? 0) / 100;
+    return is_group
+      ? `✅ ${outcome} ₦${amount.toLocaleString()} on #${codeOf(market)} · YES now ${yesAfter}%`
+      : `✅ ${outcome} ₦${amount.toLocaleString()} on #${codeOf(market)} · YES now ${yesAfter}%\nBalance: ₦${bal.toLocaleString()}`;
+  };
+  // Ask for exactly the missing piece and remember the rest, so the
+  // member's next short reply ("Yes", "5000") completes the trade.
+  const askMissing = async (pend: Partial<PendingIntent>) => {
+    await savePending(pend);
+    if (!pend.code && !pend.market_id)
+      return reply(`Which market${pend.outcome ? ` for ${pend.outcome}` : ""}${pend.amount_naira ? ` ₦${pend.amount_naira.toLocaleString()}` : ""}? Reply with the code, e.g. "#WILDAV" — or reply "show markets"`);
+    if (!pend.outcome)
+      return reply(`Which side for #${pend.code} — YES or NO?${pend.amount_naira ? ` (₦${pend.amount_naira.toLocaleString()} ready)` : ""}`);
+    return reply(`How much on #${pend.code} ${pend.outcome}? Reply e.g. "5000"`);
+  };
+
   if (bang && !msg) return is_group && !senderLink ? silent() : reply(RULES);
   const linkCmd = msg.match(/^(?:link\s+)?<?(\d{6})>?$/i);
   if (linkCmd) {
@@ -185,6 +258,39 @@ export async function POST(req: Request) {
   // unlinked group members are exactly who need UniPred explained first.
   if (/^(info|what is unipred\??)$/i.test(msg))
     return reply("UniPred is a campus prediction market: predict YES or NO on real events — NELFUND, exams, NEPA, H.O.F — trade with your balance, collect when you're right. This bot lets you do it inside WhatsApp: reply \"show markets\", then reply to a market card \"buy yes 5000\". No commands needed." + (senderLink ? "" : "\n\nNew here? Link once: unipred.site → Settings → WhatsApp trading, then DM me your code."));
+
+
+  // Pending follow-up BEFORE greeting/agent: if the bot just asked
+  // "Which side for WILDAV — YES or NO?" and the member replies "Yes",
+  // that completes the original ₦200,000 trade. It must never reach
+  // the greeting (the screenshot bug) or be re-parsed by the agent.
+  const followUp = !bang ? parsePendingFollowUp(msg) : null;
+  if (followUp && senderLink) {
+    const pend = await loadPending();
+    if (followUp.cancel) {
+      if (pend) { await clearPending(); return reply("Cancelled — no trade placed."); }
+    } else if (pend || quotedCode) {
+      const merged: Partial<PendingIntent> = {
+        market_id: pend?.market_id ?? null,
+        code: followUp.code || pend?.code || quotedCode || null,
+        outcome: followUp.outcome || pend?.outcome || null,
+        amount_naira: followUp.amountNaira || pend?.amount_naira || null,
+      };
+      const list = await loadList();
+      const market = list.find((x) => (merged.market_id && x.id === merged.market_id) || (merged.code && codeOf(x) === merged.code));
+      if (merged.code && !market) {
+        await clearPending();
+        return reply(`No open market #${merged.code} for you — it may have closed. Reply "show markets".`);
+      }
+      if (market) { merged.market_id = market.id; merged.code = codeOf(market); }
+      if (!market || !merged.outcome || !merged.amount_naira) return askMissing(merged);
+      await clearPending();
+      return reply(await executeTrade(market, merged.outcome, merged.amount_naira));
+    } else if (followUp.outcome || followUp.amountNaira) {
+      // Bare "yes"/"5000" with nothing pending: ask, never greet/trade.
+      return askMissing({ outcome: followUp.outcome ?? null, amount_naira: followUp.amountNaira ?? null, code: followUp.code ?? null });
+    }
+  }
 
   // Greetings/smalltalk: a tagged or reply "hi" is addressed to the bot, so
   // it must answer — the agent used to classify it casual ("none") and the
@@ -226,7 +332,16 @@ export async function POST(req: Request) {
     // answer with examples — silence only for untagged casual chat, which
     // never reaches this route.
     if (intent.action === "none") return reply(GREETING);
-    if (intent.action === "ask" || intent.confidence < 0.5) return reply(intent.reply || "Which market and how much? Reply to a market card: \"buy yes 5000\" — or reply \"show markets\"");
+    if (intent.action === "ask" || intent.confidence < 0.5) {
+      // Remember the partial trade so "Yes"/"5000" next completes it.
+      const writtenAmt = [...msg.matchAll(/(?<![a-z0-9])(\d[\d,]*(?:\.\d+)?)\s*(k)?\b/gi)]
+        .map((x) => Number(x[1].replace(/,/g, "")) * (x[2] ? 1000 : 1)).filter((n) => n >= 1);
+      const pendCode = intent.code || quotedCode || null;
+      const pendMarket = pendCode ? list.find((x) => codeOf(x) === pendCode) : undefined;
+      if (pendCode || intent.outcome || intent.amountNaira || writtenAmt.length)
+        await savePending({ market_id: pendMarket?.id ?? null, code: pendCode, outcome: intent.outcome || null, amount_naira: intent.amountNaira || writtenAmt[writtenAmt.length - 1] || null });
+      return reply(intent.reply || "Which market and how much? Reply to a market card: \"buy yes 5000\" — or reply \"show markets\"");
+    }
     if (intent.action !== "trade") {
       // Translate plain talk into the canonical command and fall through to
       // the deterministic handlers below — one code path, same guards.
@@ -242,20 +357,11 @@ export async function POST(req: Request) {
     // Amount must be written by the member: 2000, 2,000, 2k or 1.5k.
     const written = [...msg.matchAll(/(?<![a-z0-9])(\d[\d,]*(?:\.\d+)?)\s*(k)?\b/gi)]
       .map((x) => Number(x[1].replace(/,/g, "")) * (x[2] ? 1000 : 1));
-    if (!market || !intent.outcome || intent.confidence < 0.8 || !written.includes(intent.amountNaira) || intent.amountNaira < 1)
-      return reply(`Not sure I read that right — no trade placed. Reply to the market card: "buy yes 5000" or backup !trade yes ${market ? codeOf(market) : "CODE"} 500`);
-    if (market.room_id) {
-      const { data: mem } = await admin.from("room_members").select("room_id").eq("room_id", market.room_id).eq("user_id", link.user_id).maybeSingle();
-      if (!mem) return reply("You're not in that room. Join first with the invite code: !room join CODE");
+    if (!market || !intent.outcome || intent.confidence < 0.8 || !written.includes(intent.amountNaira) || intent.amountNaira < 1) {
+      await savePending({ market_id: market?.id ?? null, code: market ? codeOf(market) : (intent.code || quotedCode || null), outcome: intent.outcome || null, amount_naira: written.includes(intent.amountNaira) ? intent.amountNaira : (written[written.length - 1] ?? null) });
+      return reply(`Not sure I read that right — no trade placed. Reply ${!intent.outcome ? '"yes" or "no"' : !written.length ? 'the amount, e.g. "5000"' : 'to the market card: "buy yes 5000"'} and I'll complete it.`);
     }
-    const { data, error } = await admin.rpc("place_bet_for", {
-      p_user: link.user_id, p_market: market.id, p_outcome: intent.outcome, p_amount_kobo: Math.round(intent.amountNaira * 100),
-    });
-    if (error) return reply(`❌ ${error.message}`);
-    void data;
-    const yesAfter = yesAfterPct(market, intent.outcome, intent.amountNaira);
-    // Group confirmation never shows balance.
-    return reply(`✅ ${intent.outcome} ₦${intent.amountNaira.toLocaleString()} on #${codeOf(market)} · YES now ${yesAfter}%`);
+    return reply(await executeTrade(market, intent.outcome, intent.amountNaira));
     }
   }
 

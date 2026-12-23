@@ -140,3 +140,46 @@ export function deterministicWhatsAppIntent(raw: string): string | null {
 
   return null;
 }
+
+// --- Pending clarifying-question follow-ups ---------------------------
+// When the bot asks "Which side for WILDAV — YES or NO?", the member
+// answers "Yes". That bare answer must complete the original trade,
+// never fall through to the greeting/agent. These helpers recognise
+// only unambiguous follow-up shapes; everything else returns null.
+export interface PendingFollowUp {
+  outcome?: "YES" | "NO";
+  amountNaira?: number;
+  code?: string;
+  cancel?: boolean;
+}
+
+export function parsePendingFollowUp(raw: string): PendingFollowUp | null {
+  const msg = raw.trim().replace(/\s+/g, " ");
+  if (/^(cancel|stop|forget it|never ?mind|leave it)[.! ]*$/i.test(msg)) return { cancel: true };
+  const code = msg.match(/#([a-z0-9]{2,10})\b/i)?.[1]?.toUpperCase();
+  const side = msg.match(/^(yes|yeah|yep|y|no|nah|nope|n)\b/i)?.[1]?.toLowerCase();
+  const outcome = side ? (/^(y|yes|yeah|yep)$/.test(side) ? "YES" as const : "NO" as const) : undefined;
+  const amt = msg.match(/(?:₦|ngn\s*)?(\d[\d,]*(?:\.\d+)?)\s*(k)?\b/i);
+  const amountNaira = amt ? Math.round(Number(amt[1].replace(/,/g, "")) * (amt[2] ? 1000 : 1)) : undefined;
+  // Only shapes that are clearly an answer: side alone, amount alone,
+  // side+amount, or any of those with a market code. A sentence that
+  // merely contains yes/a number is plain talk for the agent.
+  const rest = msg
+    .replace(/^(yes|yeah|yep|y|no|nah|nope|n)\b/i, "")
+    .replace(/#[a-z0-9]{2,10}\b/i, "")
+    .replace(/(?:₦|ngn\s*)?\d[\d,]*(?:\.\d+)?\s*k?\b/i, "")
+    .replace(/\b(on|for|please|pls|with|put|buy|trade)\b/gi, "")
+    .replace(/[.!?,]/g, "")
+    .trim();
+  if (rest) return null;
+  if (!outcome && !amountNaira && !code) return null;
+  return { outcome, amountNaira: amountNaira && amountNaira >= 1 ? amountNaira : undefined, code };
+}
+
+/** Code named in a quoted bot question: "#WILDAV" or "Which side for WILDAV". */
+export function quotedQuestionCode(quoted: string): string {
+  const s = String(quoted ?? "");
+  return (s.match(/#([A-Z0-9]{2,10})\b/)?.[1] ||
+    s.match(/which side for\s+#?([A-Z0-9]{2,10})\b/i)?.[1] ||
+    s.match(/how much (?:on|for)\s+#?([A-Z0-9]{2,10})\b/i)?.[1] || "").toUpperCase();
+}
