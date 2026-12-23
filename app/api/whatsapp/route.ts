@@ -163,7 +163,12 @@ export async function POST(req: Request) {
       ? Promise.resolve({ data: cachedLink.userId ? { user_id: cachedLink.userId } : null })
       : admin.from("whatsapp_links").select("user_id").eq("phone", cleanPhone).maybeSingle(),
   ]);
-  if (dedupe.error) return Response.json({ reply: null });
+  // Only a real duplicate (unique violation) is silent. Any other dedupe
+  // error used to return reply:null too, so the bot showed typing and
+  // then said nothing on every actionable message. Log and continue:
+  // the runner dedupes by message id as well.
+  if (dedupe.error && dedupe.error.code === "23505") return Response.json({ reply: null });
+  if (dedupe.error) console.error("whatsapp dedupe insert failed, continuing:", dedupe.error.message);
   const senderLink = linkRow.data;
   if (!linkFresh) {
     linkCache.set(cleanPhone, { at: Date.now(), userId: senderLink?.user_id ?? null });

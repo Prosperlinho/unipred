@@ -46,7 +46,7 @@ async function askApi(phone, text, messageId, isGroup, quotedText, chatId) {
     method: "POST",
     headers: { "content-type": "application/json", "x-bot-secret": SECRET },
     body: JSON.stringify({ phone, text, message_id: messageId, is_group: !!isGroup, quoted_text: quotedText || "", chat_id: chatId || "" }),
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`API ${res.status}`);
   const data = await res.json();
@@ -136,7 +136,17 @@ async function start() {
       // holds for each member, which is what pending trades need.
       const sender = msg.key.participantAlt || msg.key.participant || jid;
       const queueKey = `${jid}|${sender}`;
-      const run = () => handleMessage(msg);
+      // Watchdog: one stuck message must never block this member forever.
+      // Baileys sendMessage on a half-open socket can hang with no error,
+      // which deadlocked the per-member queue: typing, then silence on
+      // every later message from that member. 25s cap, then move on.
+      const run = () => Promise.race([
+        handleMessage(msg),
+        new Promise((resolve) => setTimeout(() => {
+          console.error(`queue watchdog: message ${id} exceeded 25s, releasing queue`);
+          resolve();
+        }, 25_000)),
+      ]);
       const queued = (chatQueues.get(queueKey) || Promise.resolve()).then(run, run);
       chatQueues.set(queueKey, queued);
       queued.finally(() => { if (chatQueues.get(queueKey) === queued) chatQueues.delete(queueKey); });
@@ -229,7 +239,20 @@ async function start() {
           clearInterval(typing);
           sock.sendPresenceUpdate("paused", remoteJid).catch(() => {});
         }
-        if (reply) await sock.sendMessage(remoteJid, { text: reply }, { quoted: msg });
+        // Tagged/replied messages must never end in silence. A null reply
+        // here means the API chose silence (duplicate or cooldown); the
+        // runner already dedupes, so answer plainly instead of typing
+        // and vanishing.
+        if (!reply && isGroup) reply = "I heard you. Say that again, or reply \"show markets\".";
+        if (reply) {
+          // sendMessage can hang on a half-open socket. Cap it, then
+          // retry once without the quote.
+          const send = (opts) => Promise.race([
+            sock.sendMessage(remoteJid, { text: reply }, opts),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("send timeout")), 10_000)),
+          ]);
+          try { await send({ quoted: msg }); } catch { await send(undefined); }
+        }
       } catch (e) {
         console.error("message error:", e.message);
         // Never fail silently: a 401 means the Render and Vercel secrets

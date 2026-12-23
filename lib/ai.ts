@@ -179,11 +179,19 @@ async function callModel(system: string, user: string, opts?: { maxTokens?: numb
     throw new Error("AI is not configured. Add ANTHROPIC_API_KEY or AI_API_KEY to the environment.");
   }
   if (env.anthropicApiKey) {
+    const started = Date.now();
     try {
       return await callAnthropic(system, user, opts);
     } catch (e) {
       if (!env.aiApiKey) throw e;
-      // fall through to Gemini fallback
+      // Fall through to Gemini, but inside the same total budget. Two
+      // full timeouts back to back (8s + 8s, plus DB time) overran the
+      // WhatsApp runner's API timeout, so the bot showed typing and the
+      // reply never landed. Whatever time is left is Gemini's limit.
+      const budget = opts?.timeoutMs ?? 30_000;
+      const left = budget - (Date.now() - started);
+      if (left < 1500) throw e;
+      return callOpenAiCompatible(system, user, { ...opts, timeoutMs: left });
     }
   }
   return callOpenAiCompatible(system, user, opts);
