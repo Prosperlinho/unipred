@@ -51,6 +51,10 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
           method: "POST",
           headers: { "content-type": "application/json", "x-bot-secret": secret },
           body: JSON.stringify(payload),
+          // No timeout here was a root cause of typing-then-ghost: one
+          // hung Vercel/Supabase call blocked the whole write queue,
+          // keys.set in the send path, and flush() before restart.
+          signal: AbortSignal.timeout(4_000),
         });
         if (!res.ok) throw new Error(`auth API ${res.status}`);
         return await res.json();
@@ -91,18 +95,25 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
     return writeQueue;
   }
 
-  async function writeRowsNow(entries) {
-    // entries: { rowKey: value | null } — null deletes.
+  function writeRows(entries) {
+    // entries: { rowKey: value | null } — null deletes. Cache and
+    // encrypt synchronously so reads in this process are always fresh;
+    // only the HTTP write is queued. The returned promise resolves
+    // when the write lands OR after 2.5s, whichever is first: Baileys
+    // awaits keys.set inside encrypt/send, so a slow database must
+    // never hold a group reply hostage. The write stays queued and
+    // flush() still waits for it before a restart, which is what
+    // protects pairing after a QR scan (515 restart).
     const encrypted = {};
     for (const [k, v] of Object.entries(entries)) {
       cache.set(k, v);
       encrypted[k] = v === null ? null : encrypt(v);
     }
-    await call({ action: "set", entries: encrypted });
-  }
-
-  function writeRows(entries) {
-    return enqueue(() => writeRowsNow(entries));
+    const landed = enqueue(() => call({ action: "set", entries: encrypted }));
+    return Promise.race([
+      landed,
+      new Promise((resolve) => setTimeout(resolve, 2_500)),
+    ]);
   }
 
   // Probe first: if the table/migration is not there yet the endpoint
@@ -110,7 +121,7 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
   // this before running the SQL is no worse than today.
   const [storedCreds] = await readRows([rowKey("creds")]);
   const creds = storedCreds || initAuthCreds();
-  if (!storedCreds) await writeRowsNow({ [rowKey("creds")]: creds });
+  if (!storedCreds) await writeRows({ [rowKey("creds")]: creds });
 
   return {
     state: {
@@ -150,7 +161,11 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
       cache.clear();
       await enqueue(() => call({ action: "clear" }));
     },
-    // Resolves when every queued auth write has landed in the database.
-    flush: () => writeQueue,
+    // Resolves when every queued auth write has landed, capped at 10s
+    // so a stuck write can never block a restart forever.
+    flush: () => Promise.race([
+      writeQueue,
+      new Promise((resolve) => setTimeout(resolve, 10_000)),
+    ]),
   };
 }

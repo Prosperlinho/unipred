@@ -5,6 +5,10 @@ services:
     plan: free
     buildCommand: npm install
     startCommand: npm start
+    # Website pushes must not redeploy (and kill) the bot mid-reply.
+    # Deploy bot changes manually from the Render dashboard.
+    autoDeployTrigger: off
+    healthCheckPath: /health
     envVars:
       - key: WHATSAPP_BOT_SECRET
         sync: false

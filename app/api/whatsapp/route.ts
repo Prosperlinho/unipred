@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseWhatsAppAgent } from "@/lib/ai";
+import { env } from "@/lib/env";
 import { deterministicWhatsAppIntent, matchRoom, normalizeRoomName, parseClearTrade, parsePendingFollowUp, quotedQuestionCode } from "@/lib/whatsappParse";
 
 // 5s markets cooldown, best-effort per server instance (bot also enforces).
@@ -39,6 +40,18 @@ type MarketRowCache = Record<string, unknown> & { roomName?: string };
  * or anyone in the group could trade with someone else's balance.
  */
 export async function POST(req: Request) {
+  // Catch-all: any throw below used to become a 500, the runner then
+  // sent its error hint or nothing, and the group saw typing then
+  // ghost. A plain reply always beats silence. No secrets in logs.
+  try {
+    return await handlePost(req);
+  } catch (e) {
+    console.error("[whatsapp] route error:", e instanceof Error ? e.message : "unknown");
+    return Response.json({ reply: "I hit a problem just now. No trade was placed. Reply \"show markets\" or try again in a minute." });
+  }
+}
+
+async function handlePost(req: Request) {
   const t0 = Date.now();
   const stages: Record<string, number> = {};
   let lastMark = t0;
@@ -64,7 +77,7 @@ export async function POST(req: Request) {
       if (markets.data) mainMarketsCache = { at: Date.now(), rows: markets.data as Record<string, unknown>[] };
       if (board.data) leaderboardCache = { at: Date.now(), rows: board.data as { rank: number; username: string; profit_kobo: number }[] };
     } catch { /* warm is best effort */ }
-    return Response.json({ ok: true });
+    return Response.json({ ok: true, botModel: env.anthropicBotModel, anthropicConfigured: Boolean(env.anthropicApiKey), time: new Date().toISOString() });
   }
   const { phone, text, message_id, is_group, quoted_text, chat_id } = body;
   const quotedCode = quotedQuestionCode(String(quoted_text ?? ""));

@@ -214,7 +214,7 @@ async function callBotModelOnly(system: string, user: string, opts?: { maxTokens
     console.info("[whatsapp timing]", JSON.stringify({ stage: "bot_model", ms: Date.now() - started, ok: true, model: env.anthropicBotModel }));
     return out;
   } catch (e) {
-    console.info("[whatsapp timing]", JSON.stringify({ stage: "bot_model", ms: Date.now() - started, ok: false, model: env.anthropicBotModel, error: e instanceof Error ? e.name : "unknown" }));
+    console.info("[whatsapp timing]", JSON.stringify({ stage: "bot_model", ms: Date.now() - started, ok: false, model: env.anthropicBotModel, error: e instanceof Error ? `${e.name}: ${e.message.slice(0, 160)}` : "unknown" }));
     throw e;
   }
 }
@@ -454,7 +454,7 @@ Rules:
 - confidence is 0 to 1 that action, market, side and amount are all exactly what the member meant.`;
   let raw: Record<string, unknown>;
   try {
-    raw = await callBotModelOnly(system, message.slice(0, 500), { maxTokens: 120, timeoutMs: 8_000 });
+    raw = await callBotModelOnly(system, message.slice(0, 500), { maxTokens: 120, timeoutMs: 6_500 });
   } catch {
     // Never silence, never a second model wait. Plain deterministic
     // fallback. Clear trades skip the model before this point, so a

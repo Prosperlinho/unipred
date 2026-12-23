@@ -27,6 +27,11 @@ let connected = false;
 let activeSock = null;
 let restartTimer = null;
 let lastCloseCode = null;
+let authStore = "unknown";
+let lastMessageAt = null;
+let lastReplyAtMs = null;
+let lastError = null;
+const startedAt = Date.now();
 const lastReplyAt = new Map();
 const chatQueues = new Map();
 const seenIds = new Set();
@@ -46,7 +51,7 @@ async function askApi(phone, text, messageId, isGroup, quotedText, chatId) {
     method: "POST",
     headers: { "content-type": "application/json", "x-bot-secret": SECRET },
     body: JSON.stringify({ phone, text, message_id: messageId, is_group: !!isGroup, quoted_text: quotedText || "", chat_id: chatId || "" }),
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) throw new Error(`API ${res.status}`);
   const data = await res.json();
@@ -61,17 +66,31 @@ async function start() {
   let auth;
   try {
     auth = await useRemoteAuthState({ apiUrl: API, secret: SECRET });
+    authStore = "database";
     console.log("Pairing store: database (survives redeploys).");
   } catch (e) {
     console.error(`Pairing store unavailable (${e.message}) — using local files; QR re-scan will be needed after redeploys until migration 0040 is run.`);
+    authStore = "local-files";
     auth = await useMultiFileAuthState("auth");
   }
   const { state, saveCreds } = auth;
-  const { version } = await fetchLatestBaileysVersion();
+  // This fetches from GitHub raw on every start. If it failed, start()
+  // threw and nothing retried: status page said starting forever and
+  // keep-alive kept the dead process awake so Render never restarted
+  // it. Fall back to the bundled version instead.
+  let version;
+  try {
+    version = (await Promise.race([
+      fetchLatestBaileysVersion(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("version fetch timeout")), 5_000)),
+    ])).version;
+  } catch (e) {
+    console.error(`Baileys version fetch failed (${e.message}), using bundled version.`);
+  }
   // One socket at a time: a leftover socket from before a reconnect
   // fights the new one (440 connectionReplaced) and both go silent.
   try { activeSock?.end(undefined); } catch {}
-  const sock = makeWASocket({ version, auth: state, logger: pino({ level: "silent" }) });
+  const sock = makeWASocket({ ...(version ? { version } : {}), auth: state, logger: pino({ level: "silent" }) });
   activeSock = sock;
   sock.ev.on("creds.update", () => { saveCreds().catch((e) => console.error("saveCreds failed:", e.message)); });
 
@@ -82,7 +101,7 @@ async function start() {
       // Wait for queued pairing writes to land before re-reading them —
       // restarting on stale unpaired creds after a QR scan loops forever.
       try { await auth.flush?.(); } catch {}
-      start().catch((e) => console.error(e));
+      startWithRetry();
     }, delay);
   };
 
@@ -94,13 +113,15 @@ async function start() {
     if (connection === "open") {
       connected = true;
       latestQr = null;
-      console.log("Bot connected:", sock.user?.id);
+      lastError = null;
+      console.log("Bot connected:", sock.user?.id, "authStore:", authStore);
     }
     if (connection === "close") {
       connected = false;
       if (sock !== activeSock) return; // stale socket, already replaced
       const code = lastDisconnect?.error?.output?.statusCode;
       lastCloseCode = code ?? null;
+      lastError = `connection closed ${code ?? "?"}`;
       if (code === DisconnectReason.loggedOut) {
         latestQr = null;
         console.error("Logged out. Clearing stored pairing and showing a fresh QR.");
@@ -143,9 +164,9 @@ async function start() {
       const run = () => Promise.race([
         handleMessage(msg),
         new Promise((resolve) => setTimeout(() => {
-          console.error(`queue watchdog: message ${id} exceeded 25s, releasing queue`);
+          console.error(`queue watchdog: message ${id} exceeded 35s, releasing queue`);
           resolve();
-        }, 25_000)),
+        }, 35_000)),
       ]);
       const queued = (chatQueues.get(queueKey) || Promise.resolve()).then(run, run);
       chatQueues.set(queueKey, queued);
@@ -210,7 +231,20 @@ async function start() {
         const senderJid = isGroup
           ? msg.key.participantAlt || msg.key.participant
           : msg.key.remoteJidAlt || remoteJid;
-        const phone = phoneOf(senderJid);
+        let phone = phoneOf(senderJid);
+        if (!phone && senderJid?.endsWith("@lid")) {
+          // LID addressing with no participantAlt: resolve via the
+          // signal store instead of silently dropping the member.
+          try {
+            const pn = await Promise.race([
+              sock.signalRepository?.lidMapping?.getPNForLID(senderJid),
+              new Promise((resolve) => setTimeout(() => resolve(null), 2_000)),
+            ]);
+            phone = phoneOf(pn);
+          } catch {}
+          console.log(`lid sender resolved=${!!phone}`);
+        }
+        lastMessageAt = Date.now();
         if (!phone) {
           // Group + unreadable number = silence (unlinked rule, no spam).
           if (!isGroup) await sock.sendMessage(remoteJid, { text: "I couldn't read your number. Try again." }, { quoted: msg });
@@ -245,6 +279,7 @@ async function start() {
         // and vanishing.
         if (!reply && isGroup) reply = "I heard you. Say that again, or reply \"show markets\".";
         if (reply) {
+          lastReplyAtMs = Date.now();
           // sendMessage can hang on a half-open socket. Cap it, then
           // retry once without the quote.
           const send = (opts) => Promise.race([
@@ -254,6 +289,7 @@ async function start() {
           try { await send({ quoted: msg }); } catch { await send(undefined); }
         }
       } catch (e) {
+        lastError = e.message;
         console.error("message error:", e.message);
         // Never fail silently: a 401 means the Render and Vercel secrets
         // don't match, anything else means the site/API is unreachable.
@@ -275,6 +311,17 @@ async function start() {
 // Tiny web page: QR while pairing, plain status once connected.
 http
   .createServer(async (req, res) => {
+    if (req.url === "/health") {
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify({
+        connected, authStore, lastCloseCode, lastError,
+        uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+        lastMessageAt: lastMessageAt ? new Date(lastMessageAt).toISOString() : null,
+        lastReplyAt: lastReplyAtMs ? new Date(lastReplyAtMs).toISOString() : null,
+        queues: chatQueues.size,
+        qrPending: !!latestQr && !connected,
+      }));
+    }
     if (latestQr && !connected) {
       const png = await QRCode.toBuffer(latestQr, { width: 640 });
       res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
@@ -285,16 +332,30 @@ http
       !SECRET
         ? "UniPred bot is missing WHATSAPP_BOT_SECRET. In Render: Environment → add WHATSAPP_BOT_SECRET (same value as in Vercel) → save and redeploy. Then refresh this page for the QR."
         : connected
-          ? "UniPred bot connected. Add this number to your group; members reply to its messages or tag it and talk normal."
-          : `UniPred bot starting/reconnecting${lastCloseCode ? ` (last close code ${lastCloseCode})` : ""}. Refresh in a few seconds for the QR. If this stays for minutes, screenshot Render Logs.`,
+          ? `UniPred bot connected. Pairing store: ${authStore}. Last message: ${lastMessageAt ? new Date(lastMessageAt).toISOString() : "none yet"}. Last reply: ${lastReplyAtMs ? new Date(lastReplyAtMs).toISOString() : "none yet"}.`
+          : `UniPred bot starting/reconnecting${lastCloseCode ? ` (last close code ${lastCloseCode})` : ""}. Pairing store: ${authStore}. Refresh in a few seconds for the QR. If this stays for minutes, screenshot Render Logs.`,
     );
   })
   .listen(process.env.PORT || 3000);
 
-if (SECRET) start().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+// Start with retry, forever. Any transient failure (auth API, version
+// fetch, network) used to kill or strand the bot until a redeploy,
+// while keep-alive kept the dead process awake. Backoff 3s to 30s.
+async function startWithRetry() {
+  let delay = 3_000;
+  for (;;) {
+    try {
+      await start();
+      return;
+    } catch (e) {
+      lastError = `start failed: ${e.message}`;
+      console.error(`start failed (${e.message}), retrying in ${Math.round(delay / 1000)}s`);
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(30_000, delay * 2);
+    }
+  }
+}
+if (SECRET) startWithRetry();
 
 // Render's free tier spins down after 15 minutes without inbound HTTP
 // traffic — and WhatsApp group messages are NOT inbound HTTP, so nothing
