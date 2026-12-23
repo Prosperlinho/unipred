@@ -10,7 +10,9 @@ export const env = {
   aiModel: process.env.AI_MODEL ?? "gpt-4o-mini",
   // Anthropic Claude (preferred when set; falls back to AI_* provider above)
   anthropicApiKey: process.env.ANTHROPIC_API_KEY ?? "",
-  anthropicModel: process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-5",
+  // Haiku by default to save credits (key capped at $50); set
+  // ANTHROPIC_MODEL=claude-sonnet-4-5 in Vercel to override with Sonnet.
+  anthropicModel: process.env.ANTHROPIC_MODEL ?? "claude-haiku-4-5",
 };
 
 export const isSupabaseConfigured = Boolean(env.supabaseUrl && env.supabaseAnonKey);
