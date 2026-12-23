@@ -36,7 +36,7 @@ export async function POST(req: Request) {
   const admin = createAdminClient();
   const reply = (t: string) => Response.json({ reply: t });
   const silent = () => Response.json({ reply: null });
-  const RULES = "Just reply to my message or tag me and talk normal:\n• \"show markets\"\n• Reply to a market card: \"buy yes 5000\"\n• \"create market: will NELFUND pay Friday? 3d\"\n• \"who is winning?\" · \"my rooms\"\n• DM me \"balance\" (balances stay private)\n\n⚠️ Tagged/reply trade talk trades immediately, no confirmation.\n(! commands still work as backup: !markets, !trade yes CODE 500)";
+  const RULES = "Just reply to my message or tag me and talk normal:\n• \"show markets\"\n• Reply to a market card: \"buy yes 5000\"\n• \"create market: will our department win the match Friday? 3d\"\n• \"who is winning?\" · \"my rooms\"\n• DM me \"balance\" (balances stay private)\n\n⚠️ Tagged/reply trade talk trades immediately, no confirmation.\n(! commands still work as backup: !markets, !trade yes CODE 500)";
   const baseCode = (question: string) =>
     question.replace(/[^a-z0-9 ]/gi, "").split(" ").filter((w) => w.length > 2).slice(0, 2).map((w) => w.slice(0, 3)).join("").toUpperCase().slice(0, 6) || "MKT";
   const codeOf = (m: { code?: string | null; question: string }) =>
@@ -257,7 +257,7 @@ export async function POST(req: Request) {
   // !info is for newcomers, so it must answer before the link gate —
   // unlinked group members are exactly who need UniPred explained first.
   if (/^(info|what is unipred\??)$/i.test(msg))
-    return reply("UniPred is a campus prediction market: predict YES or NO on real events — NELFUND, exams, NEPA, H.O.F — trade with your balance, collect when you're right. This bot lets you do it inside WhatsApp: reply \"show markets\", then reply to a market card \"buy yes 5000\". No commands needed." + (senderLink ? "" : "\n\nNew here? Link once: unipred.site → Settings → WhatsApp trading, then DM me your code."));
+    return reply("UniPred is a campus prediction market: predict YES or NO on university happenings — exams, events, campus communities and student life — trade with your balance, collect when you're right. This bot lets you do it inside WhatsApp: reply \"show markets\", then reply to a market card \"buy yes 5000\". No commands needed." + (senderLink ? "" : "\n\nNew here? Link once: unipred.site → Settings → WhatsApp trading, then DM me your code."));
 
 
   // Pending follow-up BEFORE greeting/agent: if the bot just asked
@@ -297,7 +297,7 @@ export async function POST(req: Request) {
   // group path stayed silent, and unlinked members never reached the agent.
   // Deterministic (no model call, no credits). Untagged casual chat never
   // reaches this route at all (bot/bot.mjs), so group silence is preserved.
-  const GREETING = "👋 Hi! I'm UniPred — campus prediction markets inside WhatsApp. Predict YES or NO on NELFUND, exams and campus life, trade with your balance, collect when you're right.\n\nTry me, just reply or tag me:\n• \"show markets\"\n• Reply to a market card: \"buy yes 5000\"\n• \"who is winning?\""
+  const GREETING = "👋 Hi! I'm UniPred — campus prediction markets inside WhatsApp. Predict YES or NO on university happenings, exams, events, campus communities and student life. Trade with your balance, collect when you're right.\n\nTry me, just reply or tag me:\n• \"show markets\"\n• Reply to a market card: \"buy yes 5000\"\n• \"who is winning?\""
     + (senderLink ? "" : "\n\nNew here? Link once so I can trade for you: unipred.site → Settings → WhatsApp trading, then DM me your 6-digit code.");
   if (/^(hi+|hello+|hey+|yo|sup|hiya|how far|good (morning|afternoon|evening)|thanks|thank you|who are you|what can you do)(\s+there)?[!. ]*$/i.test(msg))
     return reply(GREETING);
@@ -346,7 +346,7 @@ export async function POST(req: Request) {
       // Translate plain talk into the canonical command and fall through to
       // the deterministic handlers below — one code path, same guards.
       if (intent.action === "create_market") {
-        if (intent.question.length < 10) return reply("Give me the full question: \"create market: will NELFUND pay Friday? 3d\"");
+        if (intent.question.length < 10) return reply("Give me the full question: \"create market: will our department win the match Friday? 3d\"");
         const mins = Math.min(10080, Math.max(30, intent.minutes || 1440));
         msg = `market ${intent.room ? `in ${normalizeRoomName(intent.room)} : ` : ""}${intent.question} ${mins}m`;
       } else if (intent.action === "leaderboard") msg = `leaderboard${intent.room ? " " + normalizeRoomName(intent.room) : ""}`;
@@ -375,7 +375,7 @@ export async function POST(req: Request) {
     const list = await loadList();
     return reply(list.length ? "📊 OPEN MARKETS\n\n" + list.map((m) => card(m)).join("\n\n") : "No open markets right now. Reply: \"create market: will ...? 3d\"");
   }
-  if (/^info$/i.test(msg)) return reply("UniPred is a campus prediction market: predict YES or NO on real events, trade with your balance, collect when you're right. Reply \"show markets\" to start.");
+  if (/^info$/i.test(msg)) return reply("UniPred is a campus prediction market: predict YES or NO on university happenings, exams, events, campus communities and student life. Trade with your balance, collect when you're right. Reply \"show markets\" to start.");
 
 
   const createRoom = msg.match(/^(?:room create|create room)\s+(.{3,50})$/i);
