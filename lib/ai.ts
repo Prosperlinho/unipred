@@ -142,7 +142,7 @@ async function callOpenAiCompatible(system: string, user: string, opts?: { maxTo
 }
 
 /** Anthropic Messages API. Throws on any failure so caller can fall back. */
-async function callAnthropic(system: string, user: string, opts?: { maxTokens?: number; timeoutMs?: number }): Promise<Record<string, unknown>> {
+async function callAnthropic(system: string, user: string, opts?: { maxTokens?: number; timeoutMs?: number; model?: string }): Promise<Record<string, unknown>> {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -151,7 +151,7 @@ async function callAnthropic(system: string, user: string, opts?: { maxTokens?: 
       "content-type": "application/json",
     },
     body: JSON.stringify({
-      model: env.anthropicModel,
+      model: opts?.model ?? env.anthropicModel,
       // Hard output cap protects the capped Anthropic credit.
       max_tokens: Math.min(opts?.maxTokens ?? 800, 1200),
       temperature: 0.3,
@@ -198,21 +198,23 @@ async function callModel(system: string, user: string, opts?: { maxTokens?: numb
 }
 
 /**
- * WhatsApp bot path: Haiku only, no Gemini second wait.
- * The bot showed typing then ghosted when Haiku timed out and Gemini
- * took another full timeout behind it. One model, one timeout, then
- * the caller answers with a plain deterministic reply. Drafting keeps
- * the Claude to Gemini fallback in callModel above.
+ * WhatsApp bot path: Sonnet only, no Gemini second wait.
+ * The bot showed typing then ghosted when the first model timed out and
+ * Gemini took another full timeout behind it. One model, one timeout,
+ * then the caller answers with a plain deterministic reply. Drafting
+ * keeps Haiku plus the Claude to Gemini fallback in callModel above.
+ * Sonnet is slower and pricier than Haiku, so callers keep the token
+ * cap low (120) and the timeout short (8s).
  */
-async function callHaikuOnly(system: string, user: string, opts?: { maxTokens?: number; timeoutMs?: number }): Promise<Record<string, unknown>> {
+async function callBotModelOnly(system: string, user: string, opts?: { maxTokens?: number; timeoutMs?: number }): Promise<Record<string, unknown>> {
   if (!env.anthropicApiKey) throw new Error("ANTHROPIC_API_KEY is not set for the WhatsApp bot.");
   const started = Date.now();
   try {
-    const out = await callAnthropic(system, user, opts);
-    console.info("[whatsapp timing]", JSON.stringify({ stage: "haiku", ms: Date.now() - started, ok: true, model: env.anthropicModel }));
+    const out = await callAnthropic(system, user, { ...opts, model: env.anthropicBotModel });
+    console.info("[whatsapp timing]", JSON.stringify({ stage: "bot_model", ms: Date.now() - started, ok: true, model: env.anthropicBotModel }));
     return out;
   } catch (e) {
-    console.info("[whatsapp timing]", JSON.stringify({ stage: "haiku", ms: Date.now() - started, ok: false, model: env.anthropicModel, error: e instanceof Error ? e.name : "unknown" }));
+    console.info("[whatsapp timing]", JSON.stringify({ stage: "bot_model", ms: Date.now() - started, ok: false, model: env.anthropicBotModel, error: e instanceof Error ? e.name : "unknown" }));
     throw e;
   }
 }
@@ -452,7 +454,7 @@ Rules:
 - confidence is 0 to 1 that action, market, side and amount are all exactly what the member meant.`;
   let raw: Record<string, unknown>;
   try {
-    raw = await callHaikuOnly(system, message.slice(0, 500), { maxTokens: 120, timeoutMs: 8_000 });
+    raw = await callBotModelOnly(system, message.slice(0, 500), { maxTokens: 120, timeoutMs: 8_000 });
   } catch {
     // Never silence, never a second model wait. Plain deterministic
     // fallback. Clear trades skip the model before this point, so a
