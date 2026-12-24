@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { parseWhatsAppAgent } from "@/lib/ai";
 import { env } from "@/lib/env";
 import { researchTopic } from "@/lib/news";
-import { deterministicSmallTalk, deterministicWhatsAppIntent, isCloseTradeIntent, matchRoom, normalizeRoomName, parseClearTrade, parsePendingFollowUp, quotedQuestionCode } from "@/lib/whatsappParse";
+import { deterministicSmallTalk, deterministicWhatsAppIntent, founderReply, isCloseTradeIntent, matchRoom, normalizeRoomName, parseClearTrade, parsePendingFollowUp, quotedQuestionCode } from "@/lib/whatsappParse";
 
 // 5s markets cooldown, best-effort per server instance (bot also enforces).
 const lastMarketsAt = new Map<string, number>();
@@ -25,7 +25,7 @@ let newsCache: { at: number; key: string; headlines: string[] } | null = null;
 // (30s) are reused across warm invocations. Money paths stay fresh:
 // place_bet_for is authoritative, room membership is rechecked before
 // any room trade, and linking invalidates the sender cache at once.
-const linkCache = new Map<string, { at: number; userId: string | null }>();
+const linkCache = new Map<string, { at: number; userId: string | null; isAdmin: boolean }>();
 let mainMarketsCache: { at: number; rows: Record<string, unknown>[] } | null = null;
 let leaderboardCache: { at: number; rows: { rank: number; username: string; profit_kobo: number }[] } | null = null;
 // Per-member market list cache (20s). Plain talk used to refetch room
@@ -223,10 +223,22 @@ async function handlePost(req: Request) {
   mark("dedupe_link");
   const senderLink = linkRow.data;
   linkedForLog = Boolean(senderLink);
+  // Founder recognition (2026-12-24): Digital Dealer is recognised
+  // only when the linked account carries profiles.is_admin. Never
+  // from a chat claim, a username, or a hardcoded number. The flag
+  // rides the 60s link cache, so it costs one extra query per phone
+  // per minute at most. Recognition is context only. It grants no
+  // extra money or admin actions in chat.
+  let senderIsAdmin = linkFresh ? Boolean(cachedLink?.isAdmin) : false;
   if (!linkFresh) {
-    linkCache.set(cleanPhone, { at: Date.now(), userId: senderLink?.user_id ?? null });
+    if (senderLink) {
+      const { data: prof } = await admin.from("profiles").select("is_admin").eq("id", senderLink.user_id).maybeSingle();
+      senderIsAdmin = Boolean(prof?.is_admin);
+    }
+    linkCache.set(cleanPhone, { at: Date.now(), userId: senderLink?.user_id ?? null, isAdmin: senderIsAdmin });
     if (linkCache.size > 1000) linkCache.delete(linkCache.keys().next().value as string);
   }
+  const isFounder = Boolean(senderLink && senderIsAdmin);
   type MarketRow = { id: string; question: string; stake_yes_kobo: number; stake_no_kobo: number; closes_at: string; room_id: string | null; code: string | null; traders: number | null; engine: string | null; pool_yes: number | null; pool_no: number | null; volume_kobo: number | null; roomName?: string };
   const MARKET_COLS = "id,question,stake_yes_kobo,stake_no_kobo,closes_at,room_id,code,traders,engine,pool_yes,pool_no,volume_kobo";
   // Main markets created on the web/admin/AI paths have code = null, so the
@@ -461,8 +473,10 @@ async function handlePost(req: Request) {
     await admin.from("whatsapp_links").delete().eq("user_id", code.user_id).neq("phone", cleanPhone);
     const { error } = await admin.from("whatsapp_links").upsert({ phone: cleanPhone, user_id: code.user_id });
     if (error) return reply("Linking failed. Get a fresh code in Settings and try again.");
-    linkCache.set(cleanPhone, { at: Date.now(), userId: code.user_id });
-    const { data: prof } = await admin.from("profiles").select("username").eq("id", code.user_id).maybeSingle();
+    const { data: prof } = await admin.from("profiles").select("username,is_admin").eq("id", code.user_id).maybeSingle();
+    linkCache.set(cleanPhone, { at: Date.now(), userId: code.user_id, isAdmin: Boolean(prof?.is_admin) });
+    if (prof?.is_admin)
+      return reply(`Linked to @${prof.username}. Welcome, Digital Dealer. I recognise you as the founder and admin of UniPred.\n\n${RULES}`);
     return reply(`Linked to @${prof?.username ?? "your account"}. You are set.\n\n${RULES}`);
   }
   if (/^link\b/i.test(msg))
@@ -471,7 +485,7 @@ async function handlePost(req: Request) {
   // !info is for newcomers, so it must answer before the link gate —
   // unlinked group members are exactly who need UniPred explained first.
   if (/^(info|what is unipred\??)$/i.test(msg))
-    return reply("UniPred is a prediction market. It is built for everyone. You predict YES or NO on university happenings, exams, events and campus community gist. Trade with your balance. Collect when you are right.\n\nHere in WhatsApp, reply \"show markets\". Then reply to a card with \"buy yes 5000\". No commands needed. Anyone can chat with me and view markets. Trading needs a registered, linked account." + (senderLink ? "" : `\n\n${LINK_GUIDE}`));
+    return reply("UniPred is a prediction market. Digital Dealer founded it. It is built for everyone. You predict YES or NO on university happenings, exams, events and campus community gist. Trade with your balance. Collect when you are right.\n\nHere in WhatsApp, reply \"show markets\". Then reply to a card with \"buy yes 5000\". No commands needed. Anyone can chat with me and view markets. Trading needs a registered, linked account." + (senderLink ? "" : `\n\n${LINK_GUIDE}`));
 
 
   // Pending follow-up BEFORE greeting/agent: if the bot just asked
@@ -571,7 +585,15 @@ async function handlePost(req: Request) {
     const today = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
     return reply(`Today is ${today}, Lagos time.`);
   }
-  const GREETING = "UniPred here. We predict YES or NO on university happenings, exams, events and campus community gist. Built for everyone, not just students.\n\nWanna trade? Reply or tag me.\n\"show markets\"\nReply to a card: \"buy yes 5000\"\n\"who is winning?\""
+  // Founder/admin identity, answered deterministically. Anyone may
+  // ask. Only the verified linked admin account is recognised as
+  // Digital Dealer. Claims from anyone else get corrected plainly.
+  if (!bang) {
+    const founderText = founderReply(msg, isFounder ? "founder" : senderLink ? "linked" : "unlinked");
+    if (founderText) { remember(msg, founderText); return reply(founderText); }
+  }
+  const GREETING = (isFounder ? "Digital Dealer. UniPred here." : "UniPred here.")
+    + " We predict YES or NO on university happenings, exams, events and campus community gist. Built for everyone, not just students.\n\nWanna trade? Reply or tag me.\n\"show markets\"\nReply to a card: \"buy yes 5000\"\n\"who is winning?\""
     + (senderLink ? "" : `\n\nAnyone can chat and view markets with me. To trade, register and link once. ${LINK_GUIDE}`);
   if (/^(hi+|hello+|hey+|yo|sup|hiya|how far|good (morning|afternoon|evening)|thanks|thank you|who are you|what can you do)(\s+there)?[!. ]*$/i.test(msg))
     return reply(GREETING);
@@ -639,7 +661,7 @@ async function handlePost(req: Request) {
       const smart = smartReply(list);
       if (smart) { remember(msg, smart); return reply(smart); }
       const intent = await parseWhatsAppAgent(msg, agentMarkets(list), quotedCode,
-        { history: history(), groupHistory: groupHistory(), news: await freshNews(msg), quotedText: String(quoted_text ?? ""), linked: false });
+        { history: history(), groupHistory: groupHistory(), news: await freshNews(msg), quotedText: String(quoted_text ?? ""), linked: false, founder: false });
       mark("agent_unlinked");
       // The model only parses; every gate below is deterministic.
       if (intent.action === "markets")
@@ -712,7 +734,7 @@ async function handlePost(req: Request) {
     let intent;
     try {
       intent = await parseWhatsAppAgent(msg, agentMarkets(list), quotedCode,
-        { history: history(), groupHistory: groupHistory(), news: await freshNews(msg), quotedText: String(quoted_text ?? ""), linked: true });
+        { history: history(), groupHistory: groupHistory(), news: await freshNews(msg), quotedText: String(quoted_text ?? ""), linked: true, founder: isFounder });
       mark("agent_linked");
     } catch {
       return reply("I am slow right now. Reply to a market card with \"buy yes 5000\". Or use the backup. !trade yes CODE 500");

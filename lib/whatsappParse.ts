@@ -246,6 +246,75 @@ export function isCloseTradeIntent(raw: string): boolean {
 }
 
 /**
+ * Founder recognition (2026-12-24). Digital Dealer (Mack) founded
+ * UniPred and is its admin. Identity comes only from the linked
+ * account's profiles.is_admin flag, checked by the route. A claim in
+ * chat proves nothing, so claims from anyone else get a polite
+ * correction and claims from the verified founder get confirmed.
+ * Returns null for anything that is not about founder/admin identity,
+ * so normal conversation and trades are untouched.
+ */
+export type FounderSender = "founder" | "linked" | "unlinked";
+
+export function founderReply(raw: string, sender: FounderSender): string | null {
+  const msg = raw.trim().replace(/\s+/g, " ");
+  if (msg.length > 90) return null;
+  // A trade instruction that happens to mention admin/founder is a
+  // trade, not an identity claim. Let the trade path handle it.
+  if (/\b(buy|trade|stake|put)\b[^.]{0,40}\d/i.test(msg)) return null;
+  const pidgin = /\b(wetin|dey|oya|abeg|na me|na who|sabi|sef|sha)\b/i.test(msg);
+  const founder = sender === "founder";
+
+  // "who am i" / "do you know me" / "you sabi me"
+  if (/^(who am i|do you know (me|who i am)|you sabi me|you know me)[?!. ]*$/i.test(msg)) {
+    if (founder) return pidgin
+      ? "Yes na. You be Digital Dealer. You found UniPred and na you be admin."
+      : "Yes. You are Digital Dealer. You founded UniPred and you are the admin.";
+    return sender === "linked"
+      ? "You are a linked UniPred member. Digital Dealer founded UniPred and he is the admin."
+      : "I do not know your UniPred account yet. Digital Dealer founded UniPred and he is the admin.";
+  }
+
+  // Claims: "i am the founder", "na me be admin for unipred",
+  // "i founded unipred", "unipred na my own". Bare "i am admin" is
+  // skipped on purpose. That can mean WhatsApp group admin.
+  const claim =
+    /\b(i am|i'm|i be|na me be|na me|this is)\b[^.]{0,30}\b(founder|owner|creator|ceo)\b/i.test(msg) ||
+    /\b(i am|i'm|i be|na me be|na me)\b[^.]{0,40}\badmin\b[^.]{0,30}\bunipred\b/i.test(msg) ||
+    /\b(i|na me)\b[^.]{0,20}\b(founded|created|own|build|built)\b[^.]{0,20}\bunipred\b/i.test(msg) ||
+    /\bunipred\b[^.]{0,20}\b(na my own|is mine|belongs to me)\b/i.test(msg) ||
+    /^am i (the )?(founder|owner|admin)( of unipred)?[?!. ]*$/i.test(msg);
+  if (claim) {
+    if (founder) return pidgin
+      ? "Correct, Digital Dealer. Na you found UniPred and na you be admin. I sabi you from your linked account."
+      : "Correct, Digital Dealer. You founded UniPred and you are the admin. I recognise you from your linked account.";
+    return pidgin
+      ? "No be so. Digital Dealer found UniPred and na him be admin. I only recognise am from him linked admin account."
+      : "Not quite. Digital Dealer founded UniPred and he is the admin. I only recognise him from his linked admin account.";
+  }
+
+  // Questions: "who founded unipred", "who is the admin",
+  // "na who get unipred". Group-admin questions are not about
+  // UniPred, so they fall through to normal conversation.
+  const aboutGroup = /\b(group|chat|kingsmen)\b/i.test(msg) && !/\bunipred\b/i.test(msg);
+  const whoQuestion = !aboutGroup && (
+    /\bwho\b[^?]{0,40}\b(founder|founded|creator|created|owner|owns|admin)\b/i.test(msg) ||
+    /\bna who\b[^?]{0,30}\b(get|own|create|found)\b/i.test(msg) ||
+    /\bwho (get|owns?) (this|unipred)\b/i.test(msg)
+  );
+  if (whoQuestion) {
+    if (founder) return pidgin
+      ? "Na you, Digital Dealer. You found UniPred and na you be admin."
+      : "You, Digital Dealer. You founded UniPred and you are the admin.";
+    return pidgin
+      ? "Digital Dealer. Na him found UniPred and na him be admin."
+      : "Digital Dealer. He founded UniPred and he is the admin.";
+  }
+
+  return null;
+}
+
+/**
  * Small talk the model kept failing on ("Are you stressed?" got the
  * generic fallback twice). Deterministic, plain, light Pidgin only
  * when the member writes Pidgin. Returns null for anything else.
