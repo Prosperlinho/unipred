@@ -95,12 +95,12 @@ export default async function UnpPage() {
         <section className="mt-4 divide-y divide-line rounded-3xl border border-line bg-card px-5 py-2">
           <Row
             label="Trading profit"
-            detail={`${formatNaira(me.profit_kobo)} realised profit. 1 UNP per ₦1.`}
+            detail={`${formatNaira(me.profit_kobo)} realised profit. 1 UNP per $1 profit.`}
             value={formatUnp(me.profit_unp)}
           />
           <Row
             label="Activity"
-            detail={`${me.resolved_markets} resolved market${me.resolved_markets === 1 ? "" : "s"} traded. 1,000 UNP each.`}
+            detail={`${me.resolved_markets} resolved market${me.resolved_markets === 1 ? "" : "s"} traded. 25 UNP each.`}
             value={formatUnp(me.activity_unp)}
           />
           <Row

@@ -98,7 +98,7 @@ export function UnpPanel({ overview, payoutRows = [] }: { overview: UnpOverview 
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted">
-        Profit first: 1 UNP per ₦1 realised profit, 1,000 per resolved market, earned balance capped at 10,000 UNP.
+        Profit first: 1 UNP per $1 realised profit, 25 per resolved market, earned balance 0.1 per $1 capped at 250 UNP.
         Bonuses earn zero. UNP decides share of the first sponsor pool, which is{" "}
         {overview.sponsor_pool_usdc ? `$${Number(overview.sponsor_pool_usdc).toLocaleString()} USDC` : "not funded yet"}.
       </p>

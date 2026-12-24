@@ -658,7 +658,7 @@ async function handlePost(req: Request) {
   if (/\bunp\b|\bairdrop points?\b|\bmy points\b/i.test(msg)) {
     const personal = /\b(my|how many|how much|wetin be my|show me my)\b/i.test(msg);
     if (!personal) {
-      const text = "UNP is how your testnet record counts. Profit counts most: 1 UNP per \u20a61 profit, plus 1,000 per resolved market you traded. Bonuses alone earn zero. UNP is not money. It decides your share of the first sponsor pool. Full page: https://unipred.site/unp";
+      const text = "UNP is how your testnet record counts. Profit counts most: 1 UNP per $1 profit, plus 25 per resolved market you traded. Bonuses alone earn zero. UNP is not money. It decides your share of the first sponsor pool. Full page: https://unipred.site/unp";
       remember(msg, text);
       return reply(text);
     }

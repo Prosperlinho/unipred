@@ -1,6 +1,6 @@
 /**
  * UNP testnet airdrop points, profit-first.
- * The database function _unp_calculate (migration 0041) is the source of
+ * The database function _unp_calculate (migration 0044) is the source of
  * truth; calculateUnp mirrors it for tests and plain explanations.
  * UNP is not money and not 1:1 with USDC. It decides each member's share
  * of the first sponsor-funded pool.
@@ -22,17 +22,18 @@ export interface UnpBreakdown {
   totalUnp: number;
 }
 
-export const UNP_BALANCE_CAP = 10_000;
-export const UNP_ACTIVITY_PER_MARKET = 1_000;
+export const UNP_BALANCE_CAP = 250;
+export const NGN_PER_USD = 1398.16;
+export const UNP_ACTIVITY_PER_MARKET = 25;
 
 export function calculateUnp(input: UnpInput): UnpBreakdown {
   const earnedBalanceKobo = Math.max(0, input.balanceKobo - input.freeFundsKobo);
   if (input.excluded || !input.hasTraded) {
     return { earnedBalanceKobo, profitUnp: 0, activityUnp: 0, balanceUnp: 0, totalUnp: 0 };
   }
-  const profitUnp = Math.max(0, Math.floor(input.profitKobo / 100));
+  const profitUnp = Math.max(0, Math.floor(input.profitKobo / 100 / NGN_PER_USD));
   const activityUnp = Math.max(0, input.resolvedMarkets) * UNP_ACTIVITY_PER_MARKET;
-  const balanceUnp = Math.min(UNP_BALANCE_CAP, Math.floor((earnedBalanceKobo / 100) * 0.1));
+  const balanceUnp = Math.min(UNP_BALANCE_CAP, Math.floor((earnedBalanceKobo / 100 / NGN_PER_USD) * 0.1));
   return {
     earnedBalanceKobo,
     profitUnp,

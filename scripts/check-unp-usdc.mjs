@@ -6,9 +6,11 @@ const { koboToUsdc, formatTestnetUsdc } = await import("../lib/usdc.ts");
 const { validatePayoutAddress, checksumAddress } = await import("../lib/address.ts");
 const { addressFromPrivateKey, keccak256 } = await import("../lib/passkeyWallet.ts");
 
+// UNP USDC scale: N2M profit = 1,430 UNP, not 2,000,000
+assert.equal(calculateUnp({profitKobo:200000000,resolvedMarkets:0,balanceKobo:0,freeFundsKobo:0,hasTraded:true}).profitUnp,1430);
 // UNP: profit-first, cap, no-trade zero, excluded zero, loss profit zero
-assert.equal(calculateUnp({profitKobo:500000,resolvedMarkets:5,balanceKobo:70000000,freeFundsKobo:50000000,hasTraded:true}).totalUnp,20000);
-assert.equal(calculateUnp({profitKobo:-200000,resolvedMarkets:2,balanceKobo:50000000,freeFundsKobo:50000000,hasTraded:true}).totalUnp,2000);
+assert.equal(calculateUnp({profitKobo:500000,resolvedMarkets:5,balanceKobo:70000000,freeFundsKobo:50000000,hasTraded:true}).totalUnp,142);
+assert.equal(calculateUnp({profitKobo:-200000,resolvedMarkets:2,balanceKobo:50000000,freeFundsKobo:50000000,hasTraded:true}).totalUnp,50);
 assert.equal(calculateUnp({profitKobo:0,resolvedMarkets:0,balanceKobo:50000000,freeFundsKobo:0,hasTraded:false}).totalUnp,0);
 assert.equal(calculateUnp({profitKobo:100000,resolvedMarkets:1,balanceKobo:60000000,freeFundsKobo:50000000,hasTraded:true,excluded:true}).totalUnp,0);
 // Welcome bonus alone: balance equals free funds, no trades
