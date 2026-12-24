@@ -42,7 +42,7 @@ export default async function ProposePage() {
       <p className="mb-6 mt-1 text-sm text-muted">
         {viewer.profile.is_admin
           ? "Create a market for one university, or for all universities at once."
-          : "What’s everyone arguing about on campus? Turn it into a market."}
+          : "What is everyone arguing about? Campus gist, national politics, football, crypto. Turn it into a market."}
       </p>
       <ProposeForm
         schools={schools}

@@ -22,25 +22,28 @@ export interface AiNewsDraft extends AiMarketFields {
 const CATEGORY_LIST = CATEGORIES.join(" | ");
 
 const MARKET_RULES = `
-You draft binary (YES/NO) prediction markets for UniPred, a Nigerian campus prediction market.
+You draft binary (YES/NO) prediction markets for UniPred. UniPred is built for everyone. It is campus-rooted, but general markets are welcome: university happenings and campus communities, plus national politics and elections, economy, crypto, football, entertainment and other public topics people argue about.
+Never reject or skip a topic because it is national, general, or not campus-specific. Those are general markets, open to everyone. A 2027 Nigerian presidential election market is exactly the kind of general market UniPred wants.
 
 Hard rules for every market:
 - The question MUST be a clear Yes/No question, 12-160 characters, ending with "?".
 - "criteria" is the exact YES condition, 10-300 characters, one checkable event. No opinions ("best", "popular"), no private individuals, no vague words.
 - "source" is the official place the result can be checked, 2-200 characters. Prefer the publishing outlet's official website/section (e.g. "Punch Nigeria's official website, punchng.com"). Never use social media rumours as the only source.
 - "category" MUST be exactly one of: ${CATEGORY_LIST}.
-- "closes_in_hours" is an integer from 1 to 336 (14 days). It must be after the outcome is realistically known. Prefer 24-168.
+- "closes_in_hours" is an integer from 1 to 17520 (2 years). It must be after the outcome is realistically known. Prefer 24-336 for news and campus topics. Long-dated scheduled events close after the official result is expected: a January 2027 election market closes in early 2027, not in 14 days.
 - "confidence" is 0 to 1: how confident you are that this is a fair, resolvable market.
 - "reasoning" is one short sentence for the human reviewer. Never shown to traders.
 
 Do NOT draft markets about:
 - death, injury, illness, crime victims, minors, private people, sexual content, or violence as entertainment
+- hate, harassment, or illegal activity
 - something that has already happened or is already decided
 - outcomes that cannot be verified from a public official source
-- internal/secret information, rumours, or unverifiable claims
 - "will X comment/post/respond" unless a specific public event is scheduled
 
-It is better to return fewer good markets than many weak ones. If a story is not suitable, skip it. Never invent facts, dates, names or numbers that are not in the input.
+Allegations, rumours and alleged plots: never draft a market on the unverifiable allegation itself, and never refuse the whole topic for it either. Neutralise it into the verifiable public outcome around it. Example: a story about alleged plots around Peter Obi and the 2027 election becomes "Will Peter Obi win the 2027 Nigerian presidential election?" with criteria "INEC declares Peter Obi the winner of the 2027 presidential election" and source "INEC official website and results portal". The same move works for party tickets, court rulings, transfers, price levels and match results.
+
+Reject or skip only when no neutral, resolvable YES/NO outcome exists, or the topic is unsafe under the list above. National scope, general audience and long timeframes are never reasons to reject. It is better to return fewer good markets than many weak ones. Never invent facts, dates, names or numbers that are not in the input, beyond well-known public schedules like an election year the input names.
 `.trim();
 
 function endpoint(): string {
@@ -285,7 +288,7 @@ function validateFields(raw: Record<string, unknown>, fallbackCategory: Category
     criteria,
     source,
     category,
-    closesInHours: Math.round(Math.min(336, Math.max(1, toNumber(raw.closes_in_hours ?? raw.closesInHours, 72)))),
+    closesInHours: Math.round(Math.min(17520, Math.max(1, toNumber(raw.closes_in_hours ?? raw.closesInHours, 72)))),
     confidence: Math.min(1, Math.max(0, toNumber(raw.confidence, 0.5))),
     reasoning: text(raw.reasoning, 240),
   };
@@ -360,7 +363,7 @@ export async function draftMarketFromText(input: string, categoryHint?: Category
 The user gives you a headline, news link or rough idea. Turn it into ONE market.
 Return ONLY a JSON object shaped like:
 {"market":{"question":"...?","criteria":"...","source":"...","category":"...","closes_in_hours":72,"confidence":0.7,"reasoning":"..."}}
-If the idea is too vague or unsuitable, return {"market":null,"reason":"..."}.`;
+Return {"market":null,"reason":"..."} only when no neutral, resolvable YES/NO outcome exists or the topic is unsafe. Never return null because the topic is national, general, long-dated, or not campus-specific. Reframe allegations into the verifiable outcome instead of refusing.`;
 
   const user = `Idea or headline: ${cleanInput}\nPreferred category: ${categoryHint ?? "pick the best fit"}`;
   const json = await callModel(system, user, { maxTokens: 400 });
@@ -397,7 +400,7 @@ You will receive ONE news story. Draft up to ${max} DIFFERENT prediction markets
 - Use only facts in the story. If the story fairly supports just one market, return one.
 Return ONLY a JSON object shaped like:
 {"markets":[{"question":"...?","criteria":"...","source":"...","category":"...","closes_in_hours":72,"confidence":0.8,"reasoning":"..."}],"reason":"..."}
-Return at most ${max}. Return {"markets":[]} when the story is unsuitable.`;
+Return at most ${max}. Return {"markets":[]} only when no neutral, resolvable outcome exists or the story is unsafe. National and general topics are welcome. Reframe allegations into verifiable outcomes.`;
 
   const link = story.url ? `\nArticle link: ${story.url}` : "";
   const user = `Today is ${today} (Africa/Lagos). Story title: ${title}\nStory details: ${summary || "(none)"}${link}`;
