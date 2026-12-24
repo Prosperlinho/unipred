@@ -394,11 +394,14 @@ export async function RewardsSection() {
 export async function UnpSection() {
   return guarded("UNP points", async () => {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("admin_unp_overview");
+    const [{ data, error }, payouts] = await Promise.all([
+      supabase.rpc("admin_unp_overview"),
+      supabase.rpc("admin_payout_addresses"),
+    ]);
     return (
       <section className="space-y-3">
         <SectionHeading title="UNP points" />
-        <UnpPanel overview={error ? null : ((data ?? null) as UnpOverview | null)} />
+        <UnpPanel overview={error ? null : ((data ?? null) as UnpOverview | null)} payoutRows={(payouts.data ?? []) as never[]} />
       </section>
     );
   });

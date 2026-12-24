@@ -39,7 +39,8 @@ function toLocalInput(iso: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function UnpPanel({ overview }: { overview: UnpOverview | null }) {
+export interface PayoutRow { username: string; payout_address: string; source: string | null; total_unp: number; share_pct: number }
+export function UnpPanel({ overview, payoutRows = [] }: { overview: UnpOverview | null; payoutRows?: PayoutRow[] }) {
   const [date, setDate] = useState(toLocalInput(overview?.snapshot_at ?? null));
   const [message, setMessage] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -60,6 +61,16 @@ export function UnpPanel({ overview }: { overview: UnpOverview | null }) {
       setMessage(r.ok ? (r.value ?? "Done.") : (r.error ?? "That did not go through."));
     });
 
+  const exportPayouts = () => {
+    const head = "username,payout_address,source,total_unp,share_pct";
+    const lines = payoutRows.map((r) => [r.username, r.payout_address, r.source ?? "", r.total_unp, r.share_pct].join(","));
+    const url = URL.createObjectURL(new Blob([[head, ...lines].join("\n")], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "unp-payout-addresses.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
   const exportCsv = () => {
     const head = "username,profit_kobo,resolved_markets,profit_unp,activity_unp,balance_unp,total_unp,share_pct,excluded,exclude_reason";
     const lines = overview.rows.map((r) =>
@@ -136,6 +147,9 @@ export function UnpPanel({ overview }: { overview: UnpOverview | null }) {
           className="rounded-full border border-line bg-card px-4 py-2 text-sm font-bold text-white"
         >
           Export CSV
+        </button>
+        <button type="button" onClick={exportPayouts} className="rounded-full border border-line bg-card px-4 py-2 text-sm font-bold text-white">
+          Export payout addresses ({payoutRows.length})
         </button>
       </div>
       {overview.snapshot && (

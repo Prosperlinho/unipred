@@ -12,6 +12,7 @@ import type { PayoutAccount } from "@/lib/types";
 import { isValidFullName } from "@/lib/identity";
 import { LeaderboardToggle, PayoutForm, ProfileForm, SetFullNameForm, WhatsAppLinkForm } from "./SettingsForms";
 import { AlertsCard } from "@/components/AppAlerts";
+import { AirdropWalletCard } from "./AirdropWalletCard";
 
 export const metadata: Metadata = { title: "Settings · UniPred" };
 
@@ -37,7 +38,7 @@ export default async function SettingsPage() {
   const viewer = await requireViewer("/settings");
   const supabase = await createClient();
 
-  const [allSchools, activeSchools, { data: account }, bankList, { data: whatsappLink }] = await Promise.all([
+  const [allSchools, activeSchools, { data: account }, bankList, { data: whatsappLink }, walletRow] = await Promise.all([
     getSchools(),
     getActiveSchools(),
     supabase
@@ -48,7 +49,14 @@ export default async function SettingsPage() {
     loadBanks(),
     // Null until migration 0035 is applied; the section still renders.
     createAdminClient().from("whatsapp_links").select("phone").eq("user_id", viewer.id).maybeSingle(),
+    // Null until migrations 0042/0043 are applied; the section still renders.
+    supabase.from("profiles").select("elysium_address, payout_address, payout_address_source").eq("id", viewer.id).maybeSingle(),
   ]);
+  const wallet = (walletRow.data ?? null) as {
+    elysium_address: string | null;
+    payout_address: string | null;
+    payout_address_source: string | null;
+  } | null;
 
   return (
     <Container narrow>
@@ -72,6 +80,15 @@ export default async function SettingsPage() {
           ) : (
             <SetFullNameForm />
           )}
+        </Section>
+
+        <Section id="airdrop" title="Wallet and airdrop address" subtitle="Where real USDC or HYPE payouts will be sent.">
+          <AirdropWalletCard
+            username={viewer.profile.username}
+            savedPasskeyAddress={wallet?.elysium_address ?? null}
+            savedPayoutAddress={wallet?.payout_address ?? null}
+            savedSource={wallet?.payout_address_source ?? null}
+          />
         </Section>
 
         <Section id="whatsapp" title="WhatsApp trading" subtitle="Trade from the WhatsApp group bot.">

@@ -98,6 +98,9 @@ export function TradeBox(props: Props) {
 
   const submit = () => {
     if (!est || blocker || pending) return;
+    // Returning users without a wallet get the create-wallet prompt.
+    // It never blocks the trade.
+    window.dispatchEvent(new Event("unipred:trade-attempt"));
     setError(null);
     setConfirming(true);
   };

@@ -98,6 +98,9 @@ export interface Profile {
   is_banned: boolean;
   ban_reason: string | null;
   payout_name_strikes: number;
+  elysium_address?: string | null;
+  payout_address?: string | null;
+  payout_address_source?: string | null;
 }
 
 export interface Position {

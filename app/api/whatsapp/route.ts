@@ -634,6 +634,11 @@ async function handlePost(req: Request) {
     const founderText = founderReply(msg, isFounder ? "founder" : senderLink ? "linked" : "unlinked");
     if (founderText) { remember(msg, founderText); return reply(founderText); }
   }
+  if (/\b(wallet address|payout address|airdrop address|add (my )?address|where.*(add|put|save).*(address|wallet))\b/i.test(msg)) {
+    const text = "Add your payout address here: https://unipred.site/settings#airdrop\nOpen Settings, Wallet and airdrop address. Create a wallet with your fingerprint, or paste your own Elysium mainnet address. That is where real USDC or HYPE payouts will go.";
+    remember(msg, text);
+    return reply(text);
+  }
   // UNP points. General explanation for everyone in group. Personal
   // breakdown is private, DM only, same rule as balance.
   if (/\bunp\b|\bairdrop points?\b|\bmy points\b/i.test(msg)) {
