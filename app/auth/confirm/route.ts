@@ -16,12 +16,19 @@ export async function GET(request: NextRequest) {
 
   const supabase = await createClient();
 
+  const dest = async () => {
+    // Google accounts arrive without a UniPred profile. Finish joining first.
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return next;
+    const { data: profile } = await supabase.from("profiles").select("id").eq("id", user.id).maybeSingle();
+    return profile ? next : "/onboarding";
+  };
   if (tokenHash && type) {
     const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
-    if (!error) return NextResponse.redirect(new URL(next, origin));
+    if (!error) return NextResponse.redirect(new URL(await dest(), origin));
   } else if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) return NextResponse.redirect(new URL(next, origin));
+    if (!error) return NextResponse.redirect(new URL(await dest(), origin));
     // Opened on a different device/browser: the email is confirmed, but there's no session here.
     return NextResponse.redirect(new URL("/login?confirmed=1", origin));
   }

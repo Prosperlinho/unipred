@@ -634,6 +634,24 @@ async function handlePost(req: Request) {
     const founderText = founderReply(msg, isFounder ? "founder" : senderLink ? "linked" : "unlinked");
     if (founderText) { remember(msg, founderText); return reply(founderText); }
   }
+  // UNP points. General explanation for everyone in group. Personal
+  // breakdown is private, DM only, same rule as balance.
+  if (/\bunp\b|\bairdrop points?\b|\bmy points\b/i.test(msg)) {
+    const personal = /\b(my|how many|how much|wetin be my|show me my)\b/i.test(msg);
+    if (!personal) {
+      const text = "UNP is how your testnet record counts. Profit counts most: 1 UNP per \u20a61 profit, plus 1,000 per resolved market you traded. Bonuses alone earn zero. UNP is not money. It decides your share of the first sponsor pool. Full page: https://unipred.site/unp";
+      remember(msg, text);
+      return reply(text);
+    }
+    if (is_group) return reply("DM me \"my UNP\". Your points breakdown stays private, so I will not show it here.");
+    if (!senderLink) return reply(`Your UNP needs a registered, linked account first.\n\n${LINK_GUIDE}`);
+    const { data, error } = await admin.rpc("unp_points_for_user", { p_user: senderLink.user_id });
+    if (error || !data) return reply("UNP points are being set up. Check https://unipred.site/unp in a bit. Your profit and resolved markets are already being counted.");
+    const u = data as { status: string; total_unp: number; share_pct: number; profit_unp: number; activity_unp: number; balance_unp: number; resolved_markets: number; snapshot_at: string | null };
+    const text = `${u.status === "final" ? "Final" : "Estimated"} UNP: ${Math.round(Number(u.total_unp)).toLocaleString()} UNP. That is ${Number(u.share_pct).toFixed(2)}% of all UNP.\nProfit: ${Math.round(Number(u.profit_unp)).toLocaleString()} UNP. Activity: ${Math.round(Number(u.activity_unp)).toLocaleString()} UNP from ${u.resolved_markets} resolved markets. Earned balance: ${Math.round(Number(u.balance_unp)).toLocaleString()} UNP.\n${u.snapshot_at ? "Snapshot date is set. " : "Snapshot date is not set yet. "}Details: https://unipred.site/unp`;
+    remember(msg, text);
+    return reply(text);
+  }
   // Function, not a constant: siteLine() marks the link sent, so it
   // must only run when the greeting is actually returned.
   const GREETING = () => (isFounder ? "Digital Dealer. UniPred here." : "UniPred here.")
@@ -931,7 +949,7 @@ async function handlePost(req: Request) {
       admin.from("profiles").select("username").eq("id", link.user_id).maybeSingle(),
       admin.from("wallets").select("balance_kobo").eq("user_id", link.user_id).maybeSingle(),
     ]);
-    return reply(p ? `@${p.username} balance: ₦${(Number(w?.balance_kobo ?? 0) / 100).toLocaleString()}` : "I cannot find that account.");
+    return reply(p ? `@${p.username} balance: $${(Number(w?.balance_kobo ?? 0) / 100 / 1398.16).toFixed(2)} testnet USDC (₦${(Number(w?.balance_kobo ?? 0) / 100).toLocaleString()}). Testnet only, no real value yet.` : "I cannot find that account.");
   }
 
   if (/^trade\b/i.test(msg) && !/^trade\s+(yes|no)\s+#?[a-z0-9]{2,10}\s+\d[\d,]*$/i.test(msg))

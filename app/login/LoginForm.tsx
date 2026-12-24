@@ -5,12 +5,14 @@ import { useActionState } from "react";
 import { signIn } from "@/app/actions/auth";
 import { Field, FormMessage, SubmitButton, inputCls } from "@/components/forms";
 import { PasswordInput } from "@/components/PasswordInput";
+import { GoogleButton } from "@/components/GoogleButton";
 import type { FormState } from "@/lib/types";
 
 export function LoginForm({ next, notice }: { next: string; notice?: string }) {
   const [state, action] = useActionState<FormState, FormData>(signIn, {});
   return (
     <form action={action} className="space-y-4">
+      <GoogleButton next={next} />
       {notice && !state.error && <FormMessage message={notice} />}
       <input type="hidden" name="next" value={next} />
       <Field label="Email" htmlFor="email">

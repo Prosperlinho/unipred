@@ -7,6 +7,7 @@ import { signUp } from "@/app/actions/auth";
 import { FormMessage, SubmitButton } from "@/components/forms";
 import { PasswordInput } from "@/components/PasswordInput";
 import { SchoolCombobox } from "@/components/SchoolCombobox";
+import { GoogleButton } from "@/components/GoogleButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -64,6 +65,7 @@ export function SignupForm({ schools, maxDob }: { schools: School[]; maxDob: str
 
   return (
     <form ref={formRef} action={action} className="space-y-6">
+      <GoogleButton next="/onboarding" />
       <div className="space-y-3" aria-label={`Step ${step + 1} of 3`}>
         <div className="flex items-center justify-between gap-3 text-xs font-semibold">
           <span className="text-brand">Step {step + 1} of 3</span>

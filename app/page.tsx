@@ -9,6 +9,7 @@ import { getViewer } from "@/lib/auth";
 import { getActiveSchools, getSettings } from "@/lib/data";
 import { isSupabaseConfigured } from "@/lib/env";
 import { formatNaira } from "@/lib/format";
+import { formatTestnetUsdc } from "@/lib/usdc";
 import { createClient } from "@/lib/supabase/server";
 import { getCachedPrizeBoard } from "@/lib/publicData";
 import { GENERAL_SCHOOL, GENERAL_SCHOOL_ID, type Market } from "@/lib/types";
@@ -36,7 +37,7 @@ export default async function HomePage() {
     .limit(60);
   const markets = ((data ?? []) as Market[]).sort((a, b) => trending(b, now) - trending(a, now));
   const schoolLabels = { ...Object.fromEntries(schools.map((s) => [s.id, s.short_name])), [GENERAL_SCHOOL_ID]: GENERAL_SCHOOL.short_name };
-  const bonus = settings.signup_bonus_kobo > 0 ? formatNaira(settings.signup_bonus_kobo) : null;
+  const bonus = settings.signup_bonus_kobo > 0 ? `${formatTestnetUsdc(settings.signup_bonus_kobo, settings.ngn_per_usd)} testnet USDC` : null;
 
   return (
     <section className="relative overflow-hidden" aria-labelledby="home-title">

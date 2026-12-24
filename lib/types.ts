@@ -166,6 +166,8 @@ export interface PlatformSettings {
   exit_fee_bps: number;
   /** Welcome bonus credited to new sign-ups (test mode). */
   signup_bonus_kobo: number;
+  /** Naira per 1 USD for testnet USDC display/conversion records. */
+  ngn_per_usd: number;
 }
 
 export type ActionResult<T = undefined> = { ok: true; value: T } | { ok: false; error: string };

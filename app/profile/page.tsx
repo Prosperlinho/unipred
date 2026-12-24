@@ -46,6 +46,7 @@ export default async function ProfilePage() {
   const links = [
     { href: "/wallet", label: "Wallet", detail: formatNaira(viewer.balanceKobo), Icon: Wallet },
     { href: "/portfolio", label: "Portfolio", detail: "Positions & proposals", Icon: Briefcase },
+    { href: "/unp", label: "UNP points", detail: "Testnet record and sponsor pool share", Icon: Gift },
     { href: "/rooms", label: "Community rooms", detail: "Your crew's own questions", Icon: Users },
     { href: "/notifications", label: "Notifications", detail: "Results, reminders, phone alerts", Icon: Bell },
     { href: "/settings", label: "Settings", detail: "Profile, payout bank, password", Icon: Settings },

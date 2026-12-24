@@ -1,5 +1,6 @@
 import { Clock, CreditCard, TrendingDown, TrendingUp } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Container } from "@/components/Container";
 import { FormMessage } from "@/components/forms";
 import { requireViewer } from "@/lib/auth";
@@ -11,6 +12,8 @@ import { getRequestTime } from "@/lib/time";
 import type { LedgerEntry, PayoutAccount, Withdrawal } from "@/lib/types";
 import type { P2PStatus } from "@/app/actions/wallet";
 import { Activity } from "./Activity";
+import { PasskeyPanel } from "./PasskeyPanel";
+import { formatTestnetUsdc } from "@/lib/usdc";
 import { WalletActions } from "./WalletActions";
 
 export const metadata: Metadata = { title: "Wallet · UniPred" };
@@ -28,7 +31,7 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
   const viewer = await requireViewer("/wallet");
   const sp = await props.searchParams;
   const supabase = await createClient();
-  const [settings, { data: account }, { data: ledger }, { data: withdrawals }, { data: p2p }] = await Promise.all([
+  const [settings, { data: account }, { data: ledger }, { data: withdrawals }, { data: p2p }, usdcStatus] = await Promise.all([
     getSettings(),
     supabase
       .from("payout_accounts")
@@ -43,6 +46,7 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
       .in("status", ["pending", "processing"])
       .order("created_at", { ascending: false }),
     supabase.rpc("my_p2p_status"),
+    supabase.rpc("my_usdc_status"),
   ]);
   const notice = typeof sp.deposit === "string" ? DEPOSIT_NOTICE[sp.deposit] : undefined;
   const initial = sp.action === "deposit" || sp.action === "withdraw" || sp.action === "send" ? sp.action : null;
@@ -66,8 +70,9 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
       {/* Balance */}
       <section className="relative overflow-hidden rounded-3xl border border-white/10 bg-linear-to-br from-[#123222] via-card to-card p-5">
         <div className="pointer-events-none absolute -right-10 -top-14 size-48 rounded-full bg-brand/15 blur-3xl" />
-        <p className="relative text-xs font-medium text-muted">Balance</p>
-        <p className="relative mt-1 text-[40px] font-black leading-none tabular-nums text-white">{formatNaira(viewer.balanceKobo)}</p>
+        <p className="relative text-xs font-medium text-muted">Balance · testnet USDC</p>
+        <p className="relative mt-1 text-[40px] font-black leading-none tabular-nums text-white">{formatTestnetUsdc(viewer.balanceKobo, settings.ngn_per_usd)}</p>
+        <p className="relative mt-1 text-xs text-muted">{formatNaira(viewer.balanceKobo)} at ₦{settings.ngn_per_usd.toLocaleString()} per dollar. Testnet only, no real value yet.</p>
         <div className="relative mt-2 flex flex-wrap items-center gap-2 text-xs">
           {change24h !== 0 && (
             <span
@@ -129,6 +134,23 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
           ))}
         </ul>
       )}
+
+      <Link
+        href="/unp"
+        className="mt-4 flex items-center justify-between gap-3 rounded-3xl border border-brand/30 bg-brand/10 p-4 transition hover:bg-brand/15"
+      >
+        <span>
+          <span className="block font-bold text-white">UNP points</span>
+          <span className="block text-xs text-muted">Your testnet profit and activity, and your sponsor pool share.</span>
+        </span>
+        <span className="text-sm font-bold text-brand">View</span>
+      </Link>
+
+      <PasskeyPanel
+        username={viewer.profile.username}
+        savedAddress={(usdcStatus.data as { elysium_address?: string | null } | null)?.elysium_address ?? null}
+        claimableUnits={Number((usdcStatus.data as { claimable_usdc_units?: number } | null)?.claimable_usdc_units ?? 0)}
+      />
 
       <div className="mt-4">
         <Activity ledger={entries} />

@@ -22,6 +22,7 @@ import {
   SectionSkeleton,
   StatsSection,
   TransfersSection,
+  UnpSection,
 } from "./sections";
 
 export const metadata: Metadata = { title: "Admin · UniPred" };
@@ -257,6 +258,9 @@ export default async function AdminPage(props: PageProps<"/admin">) {
             </Suspense>
             <Suspense fallback={<SectionSkeleton title="Weekly prize pool" tall />}>
               <PrizePoolSection />
+            </Suspense>
+            <Suspense fallback={<SectionSkeleton title="UNP points" tall />}>
+              <UnpSection />
             </Suspense>
             <Suspense fallback={<SectionSkeleton title="Partner invite rates" />}>
               <PartnersSection />

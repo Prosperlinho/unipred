@@ -4,6 +4,7 @@ import { isAiConfigured } from "@/lib/env";
 import { compactNaira, formatDate, formatNaira } from "@/lib/format";
 import { NEWS_FEEDS } from "@/lib/news";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { getRequestTime } from "@/lib/time";
 import { GENERAL_SCHOOL_ID, type MarketDraft, type SponsorBanner as SponsorBannerRow } from "@/lib/types";
 import { BannerPanel } from "./BannerPanel";
@@ -16,6 +17,7 @@ import { RewardsPanel, type AdminTask } from "./RewardsPanel";
 import { RoomsPanel, type AdminRoom } from "./RoomsPanel";
 import { SchedulePanel, type ScheduleRow } from "./SchedulePanel";
 import { DailyChart, TopCategories, type DailyStat } from "./StatsPanel";
+import { UnpPanel, type UnpOverview } from "./UnpPanel";
 
 /**
  * Each admin section loads its own data inside a <Suspense> boundary, so a slow or failing
@@ -384,6 +386,19 @@ export async function RewardsSection() {
           claimsToday={today.count ?? 0}
           paidWeekKobo={paidWeekKobo}
         />
+      </section>
+    );
+  });
+}
+
+export async function UnpSection() {
+  return guarded("UNP points", async () => {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("admin_unp_overview");
+    return (
+      <section className="space-y-3">
+        <SectionHeading title="UNP points" />
+        <UnpPanel overview={error ? null : ((data ?? null) as UnpOverview | null)} />
       </section>
     );
   });

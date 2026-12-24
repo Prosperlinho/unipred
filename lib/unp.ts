@@ -1,0 +1,74 @@
+/**
+ * UNP testnet airdrop points, profit-first.
+ * The database function _unp_calculate (migration 0041) is the source of
+ * truth; calculateUnp mirrors it for tests and plain explanations.
+ * UNP is not money and not 1:1 with USDC. It decides each member's share
+ * of the first sponsor-funded pool.
+ */
+export interface UnpInput {
+  profitKobo: number;
+  resolvedMarkets: number;
+  balanceKobo: number;
+  freeFundsKobo: number;
+  hasTraded: boolean;
+  excluded?: boolean;
+}
+
+export interface UnpBreakdown {
+  earnedBalanceKobo: number;
+  profitUnp: number;
+  activityUnp: number;
+  balanceUnp: number;
+  totalUnp: number;
+}
+
+export const UNP_BALANCE_CAP = 10_000;
+export const UNP_ACTIVITY_PER_MARKET = 1_000;
+
+export function calculateUnp(input: UnpInput): UnpBreakdown {
+  const earnedBalanceKobo = Math.max(0, input.balanceKobo - input.freeFundsKobo);
+  if (input.excluded || !input.hasTraded) {
+    return { earnedBalanceKobo, profitUnp: 0, activityUnp: 0, balanceUnp: 0, totalUnp: 0 };
+  }
+  const profitUnp = Math.max(0, Math.floor(input.profitKobo / 100));
+  const activityUnp = Math.max(0, input.resolvedMarkets) * UNP_ACTIVITY_PER_MARKET;
+  const balanceUnp = Math.min(UNP_BALANCE_CAP, Math.floor((earnedBalanceKobo / 100) * 0.1));
+  return {
+    earnedBalanceKobo,
+    profitUnp,
+    activityUnp,
+    balanceUnp,
+    totalUnp: profitUnp + activityUnp + balanceUnp,
+  };
+}
+
+export interface MyUnp {
+  status: "estimated" | "final";
+  snapshot_at: string | null;
+  sponsor_pool_usdc: number | null;
+  total_unp_all: number;
+  rank: number;
+  username: string | null;
+  profit_kobo: number;
+  resolved_markets: number;
+  balance_kobo: number;
+  free_funds_kobo: number;
+  earned_balance_kobo: number;
+  profit_unp: number;
+  activity_unp: number;
+  balance_unp: number;
+  total_unp: number;
+  share_pct: number;
+  excluded: boolean;
+  exclude_reason: string | null;
+}
+
+export function formatUnp(n: number): string {
+  return `${Math.round(Number(n) || 0).toLocaleString("en-NG")} UNP`;
+}
+
+export function formatShare(pct: number): string {
+  const v = Number(pct) || 0;
+  if (v > 0 && v < 0.01) return "<0.01%";
+  return `${v.toFixed(2)}%`;
+}
