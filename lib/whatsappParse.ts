@@ -7,6 +7,32 @@
 // These helpers rewrite clear intents into the canonical commands the
 // route handlers already understand, before any model call.
 
+// Balances migrated to testnet USDC display (2026-12-24). Internal
+// amounts stay naira/kobo; $ / USDC amounts convert at this rate,
+// matching lib/usdc.ts DEFAULT_NGN_PER_USD.
+export const NGN_PER_USD = 1398.16;
+export const usdcToNaira = (usd: number) => Math.round(usd * NGN_PER_USD);
+export const formatUsdc = (naira: number) => `$${(naira / NGN_PER_USD).toFixed(2)} testnet USDC`;
+
+/** "$50" / "50 usdc" / "50 dollars" -> naira equivalent token, so
+ *  every existing amount shape understands USDC trades. Plain
+ *  numbers stay naira ("5000" = ₦5,000 = $3.58). */
+export function normalizeUsdcAmounts(raw: string): string {
+  const conv = (_m: string, n: string, k?: string) =>
+    String(usdcToNaira(Number(n.replace(/,/g, "")) * (k ? 1000 : 1))) + " ";
+  return raw
+    .replace(/\$\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?\b/gi, conv)
+    .replace(/(\d[\d,]*(?:\.\d+)?)\s*(k)?\s*(?:usdc|usd|dollars?|\$)\b/gi, conv);
+}
+
+/** Every amount the member literally wrote, in naira. USDC amounts
+ *  count at their converted naira value. */
+export function writtenAmountsNaira(raw: string): number[] {
+  return [...normalizeUsdcAmounts(raw).matchAll(/(?<![a-z0-9])(\d[\d,]*(?:\.\d+)?)\s*(k)?\b/gi)]
+    .map((x) => Math.round(Number(x[1].replace(/,/g, "")) * (x[2] ? 1000 : 1)))
+    .filter((n) => n >= 1);
+}
+
 const ROOM_SUFFIX = /\s+(room|group|chat)$/i;
 
 /** "Kingsmen Room" / "the kingsmen group" / "#kingsmen" -> "kingsmen". */
@@ -154,7 +180,7 @@ export interface PendingFollowUp {
 }
 
 export function parsePendingFollowUp(raw: string): PendingFollowUp | null {
-  const msg = raw.trim().replace(/\s+/g, " ");
+  const msg = normalizeUsdcAmounts(raw).trim().replace(/\s+/g, " ");
   if (/^(cancel|stop|forget it|never ?mind|leave it)[.! ]*$/i.test(msg)) return { cancel: true };
   const code = msg.match(/#([a-z0-9]{2,10})\b/i)?.[1]?.toUpperCase();
   const side = msg.match(/^(yes|yeah|yep|y|no|nah|nope|n)\b/i)?.[1]?.toLowerCase();
@@ -203,7 +229,7 @@ export function parseClearTrade(raw: string, quotedCode = ""): ClearTrade | null
     }
     return null;
   }
-  let msg = raw.trim().replace(/\s+/g, " ").replace(/\s+(please|pls)[.!?]*$/i, "");
+  let msg = normalizeUsdcAmounts(raw).trim().replace(/\s+/g, " ").replace(/\s+(please|pls)[.!?]*$/i, "");
   // Pidgin lead-ins carry no intent change: "Oya buy 50000 for yes",
   // "abeg put 2k on no", "make we buy yes 5000", "i wan stake 3k".
   msg = msg.replace(/^(?:oya|abeg|please|pls|make we|make i|let'?s|i wan|i want to|i go|na)\s+/i, "");
@@ -212,6 +238,8 @@ export function parseClearTrade(raw: string, quotedCode = ""): ClearTrade | null
   const shapes: [RegExp, number, number, number][] = [
     // [pattern, outcome group, amount group, code group] amount k is next group
     [new RegExp(`^(?:buy|trade|put|stake|play)\\s+(yes|no)\\s+(?:with\\s+)?${amt}${code}[.!?]*$`, "i"), 1, 2, 4],
+    // "buy yes WILBITBF 69908" (code before amount, screenshot shape)
+    [new RegExp(`^(?:buy|trade|put|stake|play)\\s+(yes|no)\\s+(?:on\\s+)?#?([a-z0-9]{2,10})\\s+(?:with\\s+)?${amt}[.!?]*$`, "i"), 1, 3, 2],
     [new RegExp(`^(?:buy|put|stake|play|use)\\s+${amt}\\s+(?:on\\s+|for\\s+)?(yes|no)(?:\\s+side)?${code}[.!?]*$`, "i"), 3, 1, 4],
     [new RegExp(`^use\\s+${amt}\\s+(?:to\\s+)?(?:buy|put|stake)\\s+(yes|no)${code}[.!?]*$`, "i"), 3, 1, 4],
     [new RegExp(`^${amt}\\s+for\\s+(yes|no)(?:\\s+side)?${code}[.!?]*$`, "i"), 3, 1, 4],
