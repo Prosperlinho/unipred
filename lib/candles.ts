@@ -1,5 +1,5 @@
 export interface Candle {
-  /** YES share of the pot (0..1) at the start, end, highest and lowest point of the period. */
+  /** YES share of the market (0..1) at the start, end, highest and lowest point of the period. */
   o: number;
   c: number;
   h: number;

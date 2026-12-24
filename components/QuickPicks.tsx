@@ -255,7 +255,7 @@ export function QuickPicks({
                       <div className="text-right">
                         <p className="text-lg font-extrabold tabular-nums text-white">{compactNaira(pot)}</p>
                         <p className="inline-flex items-center gap-1 text-[11px] text-muted">
-                          <Users className="size-3" /> {m.traders} in the pot
+                          <Users className="size-3" /> {m.traders} in the market
                         </p>
                       </div>
                     </div>
@@ -354,13 +354,13 @@ function StakeSheet({
         <p className={`text-xs font-bold uppercase tracking-wide ${yes ? "text-yes" : "text-no"}`}>Trade {side}</p>
         <p className="mt-1 line-clamp-2 font-semibold text-white">{market.question}</p>
 
-        <label htmlFor="stake-amount" className="mt-4 block text-xs font-semibold text-white">
+        <label htmlFor="trade-amount" className="mt-4 block text-xs font-semibold text-white">
           How much? Type any amount or tap one below
         </label>
         <div className="relative mt-1.5">
           <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg font-semibold text-muted">₦</span>
           <input
-            id="stake-amount"
+            id="trade-amount"
             type="text"
             inputMode="numeric"
             pattern="[0-9]*"
@@ -418,7 +418,7 @@ function StakeSheet({
             {naira > 0 ? `Trade ₦${naira.toLocaleString("en-NG")} on ${side}` : "Enter an amount"}
           </button>
         </div>
-        <p className="mt-2 text-center text-[11px] text-muted">18+ · Only stake what you can afford to lose.</p>
+        <p className="mt-2 text-center text-[11px] text-muted">18+ · Only trade with what you can afford to lose.</p>
       </div>
     </div>,
     document.body,

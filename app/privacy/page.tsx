@@ -56,7 +56,7 @@ export default function PrivacyPage() {
           also see your profit and how many markets you won in that period; you can turn this off in Settings. When you send money to a
           member, they see your username, the amount and your note. Your full name, email, date of
           birth, balance, trades and bank details are never shown to other members. Result cards you choose to download or
-          share show your username, stake and result.
+          share show your username, amount and result.
         </p>
       </Clause>
 

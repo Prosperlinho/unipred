@@ -5,7 +5,7 @@ export function Footer() {
     <footer className="mt-10 border-t border-line">
       <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
         <p>
-          <span className="font-semibold text-white">UniPred</span> · 18+ only · Predict responsibly and only stake what
+          <span className="font-semibold text-white">UniPred</span> · 18+ only · Predict responsibly and only trade with what
           you can afford to lose.
         </p>
         <nav className="flex flex-wrap gap-x-4 gap-y-1">

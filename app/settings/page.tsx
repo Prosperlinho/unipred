@@ -11,6 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { PayoutAccount } from "@/lib/types";
 import { isValidFullName } from "@/lib/identity";
 import { LeaderboardToggle, PayoutForm, ProfileForm, SetFullNameForm, WhatsAppLinkForm } from "./SettingsForms";
+import { AlertsCard } from "@/components/AppAlerts";
 
 export const metadata: Metadata = { title: "Settings · UniPred" };
 
@@ -75,6 +76,10 @@ export default async function SettingsPage() {
 
         <Section id="whatsapp" title="WhatsApp trading" subtitle="Trade from the WhatsApp group bot.">
           <WhatsAppLinkForm linkedPhone={whatsappLink?.phone ?? null} />
+        </Section>
+
+        <Section id="notifications" title="Notifications and app" subtitle="Turn phone alerts on or off, and install UniPred on this phone.">
+          <AlertsCard />
         </Section>
 
         <Section id="privacy" title="Leaderboard" subtitle="Show or hide yourself.">

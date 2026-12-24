@@ -153,7 +153,7 @@ export interface PayoutAccount {
 }
 
 export interface PlatformSettings {
-  /** UniPred's cut of the winnings (losing pot), in basis points: 1000 = 10%. */
+  /** UniPred's cut of the profit (other side), in basis points: 1000 = 10%. */
   pool_fee_bps: number;
   min_trade_kobo: number;
   min_deposit_kobo: number;

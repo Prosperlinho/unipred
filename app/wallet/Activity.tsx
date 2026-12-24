@@ -28,7 +28,7 @@ const KIND: Record<string, { title: string; Icon: LucideIcon; tone: string }> = 
   withdrawal_refund: { title: "Withdrawal returned", Icon: Undo2, tone: "bg-amber-400/15 text-amber-300" },
   trade_buy: { title: "Trade placed", Icon: Target, tone: "bg-brand/15 text-brand" },
   trade_sell: { title: "Cashed out", Icon: HandCoins, tone: "bg-sky-400/15 text-sky-300" },
-  payout: { title: "Winnings", Icon: Trophy, tone: "bg-yes/15 text-yes" },
+  payout: { title: "profit", Icon: Trophy, tone: "bg-yes/15 text-yes" },
   refund: { title: "Refund", Icon: RotateCcw, tone: "bg-amber-400/15 text-amber-300" },
   referral: { title: "Invite bonus", Icon: Users, tone: "bg-pink-400/15 text-pink-300" },
   transfer_in: { title: "Received", Icon: Send, tone: "bg-yes/15 text-yes" },

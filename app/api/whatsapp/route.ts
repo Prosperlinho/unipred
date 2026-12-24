@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { parseWhatsAppAgent } from "@/lib/ai";
 import { env } from "@/lib/env";
 import { researchTopic } from "@/lib/news";
+import { tradeWording } from "@/lib/wording";
 import { deterministicSmallTalk, deterministicWhatsAppIntent, founderReply, isCloseTradeIntent, matchRoom, normalizeRoomName, parseClearTrade, parsePendingFollowUp, quotedQuestionCode } from "@/lib/whatsappParse";
 
 // 5s markets cooldown, best-effort per server instance (bot also enforces).
@@ -167,7 +168,7 @@ async function handlePost(req: Request) {
   // Voice rule (2026-12-23): plain, short, no em dashes, no emojis.
   // Model and database text passes through here so neither can leak
   // the old Meta-AI style back into the group.
-  const cleanVoice = (t: string) => t
+  const cleanVoice = (t: string) => tradeWording(t)
     .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "")
     .replace(/\s*[\u2014\u2013]\s*/g, ". ")
     .replace(/\bfolks\b/gi, "everyone")
@@ -363,7 +364,7 @@ async function handlePost(req: Request) {
       .slice(0, 6).map((m) => ({ code: codeOf(m), question: m.question.slice(0, 80), yesPercent: yesPct(m), closes: when(m.closes_at), traders: m.traders ?? 0, volumeNaira: Math.round(Number(m.volume_kobo ?? 0) / 100), room: m.roomName }));
 
   // Smart tools, deterministic and free. Compare, recommend, payout and
-  // stake sizing answer from live prices without a model call, so they
+  // amount sizing answer from live prices without a model call, so they
   // stay fast and protect Sonnet credits. Suggestions never guarantee.
   const smartReply = (list: MarketRow[]): string | null => {
     const mentioned = [...msg.toUpperCase().matchAll(/#?\b([A-Z][A-Z0-9]{2,9})\b/g)]
@@ -375,7 +376,7 @@ async function handlePost(req: Request) {
       const [a, b] = unique;
       const active = (m: MarketRow) => (m.traders ?? 0) * 1000 + Number(m.volume_kobo ?? 0) / 100;
       const stronger = active(a) >= active(b) ? a : b;
-      return `${describe(a)}.\n${describe(b)}.\n#${codeOf(stronger)} has the stronger crowd signal. Price near 50% is still uncertain, so stake small. No market here is a sure thing.`;
+      return `${describe(a)}.\n${describe(b)}.\n#${codeOf(stronger)} has the stronger crowd signal. Price near 50% is still uncertain, so use a small amount. No market here is a sure thing.`;
     }
     if (/\b(recommend|suggest|best value|which market should|what should i trade|where should i put)\b/i.test(msg) && list.length) {
       const ranked = [...list].filter((m) => yesPct(m) >= 20 && yesPct(m) <= 80)
@@ -392,7 +393,7 @@ async function handlePost(req: Request) {
       const win = price > 0 ? Math.round(amount / (price / 100)) : 0;
       return `About ₦${win.toLocaleString()} if ${side} wins on #${codeOf(target)} at ${price}%. That is before fees and price movement. If ${side} loses, the ₦${amount.toLocaleString()} is gone.`;
     }
-    if (/\b(how much should i (?:stake|put|trade)|stake size|risk management|all in)\b/i.test(msg))
+    if (/\b(how much should i (?:stake|put|trade)|amount size|risk management|all in)\b/i.test(msg))
       return "Do not go all in. Start with money you can lose without pain. Many traders use 1% to 2% of balance per market. A 90% price can still lose.";
     return null;
   };

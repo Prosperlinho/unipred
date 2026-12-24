@@ -168,7 +168,7 @@ export default async function PortfolioPage(props: PageProps<"/portfolio">) {
                 return (
                   <Link
                     key={`${r.market_id}-${r.outcome}`}
-                    href={`/markets/${r.market_id}${cancelled ? "" : "#your-bets"}`}
+                    href={`/markets/${r.market_id}${cancelled ? "" : "#your-trades"}`}
                     className="flex items-center justify-between gap-3 p-3 text-sm hover:bg-card-2"
                   >
                     <span className="min-w-0">
@@ -176,9 +176,9 @@ export default async function PortfolioPage(props: PageProps<"/portfolio">) {
                       <span className="text-xs text-muted">
                         {formatNaira(r.cost_kobo)} on {r.outcome} ·{" "}
                         {cancelled
-                          ? "cancelled, stake refunded"
+                          ? "cancelled, amount refunded"
                           : refunded
-                            ? `resolved ${r.market.resolution} · nobody backed it, stake refunded`
+                            ? `resolved ${r.market.resolution} · nobody traded on it, amount refunded`
                             : `resolved ${r.market.resolution} · tap to share your card`}
                       </span>
                     </span>

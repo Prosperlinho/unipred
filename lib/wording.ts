@@ -16,6 +16,20 @@ const RULES: Array<[RegExp, string]> = [
   [/\bBets\b/g, "Trades"],
   [/\bbet\b/g, "trade"],
   [/\bBet\b/g, "Trade"],
+  [/\bstaking\b/g, "trading"],
+  [/\bStaking\b/g, "Trading"],
+  [/\bstakes\b/g, "amounts"],
+  [/\bStakes\b/g, "Amounts"],
+  [/\bstaked\b/g, "traded"],
+  [/\bStaked\b/g, "Traded"],
+  [/\bstake\b/g, "amount"],
+  [/\bStake\b/g, "Amount"],
+  [/\bodds\b/g, "price"],
+  [/\bOdds\b/g, "Price"],
+  [/\bwinnings\b/g, "profit"],
+  [/\bWinnings\b/g, "Profit"],
+  [/\bwager(s|ing)?\b/gi, "trade"],
+  [/\bgambling\b/gi, "trading"],
 ];
 
 export function tradeWording(text: string): string;

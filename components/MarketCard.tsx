@@ -78,7 +78,7 @@ function MarketCardBase({ market, now, schoolLabel, feeBps }: Props) {
         {market.question}
       </Link>
 
-      {/* Position-style panel: big odds on the left, money on the right */}
+      {/* Position-style panel: big price on the left, money on the right */}
       <Link href={href} className="flex items-center justify-between gap-3 rounded-xl bg-bg/70 px-3.5 py-3 ring-1 ring-inset ring-white/5">
         <span className="min-w-0">
           <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
@@ -95,7 +95,7 @@ function MarketCardBase({ market, now, schoolLabel, feeBps }: Props) {
           </span>
           <span className="inline-flex items-center gap-1 text-[11px] text-muted">
             <Users className="size-3" />
-            {market.traders} {market.traders === 1 ? "trader" : "traders"} · {market.engine === "pool" ? "pot" : "vol"}
+            {market.traders} {market.traders === 1 ? "trader" : "traders"} · {market.engine === "pool" ? "pool" : "vol"}
           </span>
         </span>
       </Link>
@@ -110,7 +110,7 @@ function MarketCardBase({ market, now, schoolLabel, feeBps }: Props) {
       </div>
 
       {live ? (
-        <div className="grid grid-cols-2 gap-2" data-tour="bet">
+        <div className="grid grid-cols-2 gap-2" data-tour="trade">
           <Link
             href={`${href}?side=YES`}
             className="flex flex-col items-center rounded-xl bg-yes/12 py-2 text-center text-yes ring-1 ring-inset ring-yes/20 transition hover:bg-yes hover:text-black"

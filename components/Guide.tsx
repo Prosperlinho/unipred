@@ -87,25 +87,25 @@ function topics(g: GuideInfo): Topic[] {
       link: { href: "/wallet", label: "Open your wallet" },
     },
     {
-      id: "bet",
+      id: "trade",
       title: "How trading works",
       Icon: LayoutGrid,
       tone: "text-yes",
-      keywords: "trade trading bet stake yes no pool pot odds payout fee how win chance percent",
+      keywords: "trade trading amount yes no pool price return fee chance percent",
       body: (
         <>
           <p>
-            <b>New markets:</b> odds move with every trade. Your money buys YES or NO shares at the current price, each
+            <b>New markets:</b> prices move with every trade. Your money buys YES or NO shares at the current price, each
             winning share pays ₦100, and once a market is halfway to closing you can cash out at the live price (for a profit or a loss).
           </p>
           <p className="mt-2">
-            <b>Older pot markets:</b> every market is a YES/NO question. Your stake goes into the YES pot or the NO pot. When the result is confirmed,
-            everyone on the winning side gets <b>their stake back plus a share of the losing pot</b>, in proportion to what
+            <b>Older pool markets:</b> every market is a YES/NO question. your amount goes into the YES side or the NO side. When the result is confirmed,
+            everyone on the winning side gets <b>their amount back plus a share of the other side</b>, in proportion to what
             they put in.
           </p>
           <p className="mt-2">
-            On pot markets, UniPred keeps <b>{g.feePct}% of the winnings</b> (never your stake), and the % on the market
-            is the share of money on YES. On new markets, the % is the live implied chance of YES. Either way, the payout
+            On pool markets, UniPred keeps <b>{g.feePct}% of the profit</b> (never your amount), and the % on the market
+            is the share of money on YES. On new markets, the % is the live implied chance of YES. Either way, the return
             you see before trading can move as others trade. Minimum trade is <b>{g.minBet}</b>.
           </p>
         </>
@@ -122,7 +122,7 @@ function topics(g: GuideInfo): Topic[] {
         <p>
           Changed your mind? Cash-out opens once a market is <b>halfway to closing</b>. Open the market, tap{" "}
           <b>Cash out</b> and take back part or all of your trade. On new markets you sell at the live price, so it can
-          be a profit or a loss. On older pot markets you get the amount minus a <b>{g.exitFeePct}% exit fee</b>. After
+          be a profit or a loss. On older pool markets you get the amount minus a <b>{g.exitFeePct}% exit fee</b>. After
           closing time, trades stay in until the result.
         </p>
       ),
@@ -137,7 +137,7 @@ function topics(g: GuideInfo): Topic[] {
         <ul className="list-disc space-y-1 pl-4">
           <li>Trading stops at the closing time shown on the market.</li>
           <li>A UniPred admin confirms the result using the official source named on the market, then winners are paid straight to their wallet.</li>
-          <li>If nobody backed the losing side, winners just get their stake back. If nobody backed the winning side, everyone is refunded.</li>
+          <li>If nobody traded on the losing side, winners just get their amount back. If nobody traded on the winning side, everyone is refunded.</li>
           <li>Unclear or unfair markets, or ones with no confirmed result within 7 days, are cancelled and fully refunded.</li>
         </ul>
       ),
@@ -212,7 +212,7 @@ function topics(g: GuideInfo): Topic[] {
       body: (
         <p>
           Anyone can start a room for their friends, hostel or department. Public rooms are open to all; private ones need
-          the invite link. The host drops YES/NO questions and decides the results, so only stake in rooms whose host you
+          the invite link. The host drops YES/NO questions and decides the results, so only trade in rooms whose host you
           trust. Room questions don&apos;t count for the leaderboard or the prize pool.
         </p>
       ),
@@ -307,7 +307,7 @@ function topics(g: GuideInfo): Topic[] {
           <li>You must be 18+. One person, one account. Multiple accounts or other people&apos;s bank accounts get you suspended.</li>
           <li>UniPred staff will never ask for your password or OTP.</li>
           <li>Never send money to anyone promising to &ldquo;double&rdquo; it or sell you a sure result. That&apos;s a scam.</li>
-          <li>Only stake what you can afford to lose. Never use school fees or borrowed money.</li>
+          <li>Only trade with what you can afford to lose. Never use school fees or borrowed money.</li>
         </ul>
       ),
     },

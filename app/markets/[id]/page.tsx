@@ -35,7 +35,7 @@ export async function generateMetadata(props: PageProps<"/markets/[id]">): Promi
   const market = await loadMarket(id);
   if (!market) return { title: "Market · UniPred" };
   const pct = formatPct(marketProbYes(market));
-  const description = `${pct} of the pot is on YES. Make your call and get paid in naira if you're right.`;
+  const description = `${pct} of the market is on YES. Make your call and get paid in naira if you're right.`;
   return {
     title: `${market.question} · UniPred`,
     description,
@@ -158,7 +158,7 @@ export default async function MarketPage(props: PageProps<"/markets/[id]">) {
           <CheckCircle2 className="size-5" /> Resolved {market.resolution}
         </p>
         <p className="mt-1 text-sm opacity-80">
-          Everyone who backed {market.resolution} was paid straight into their wallet
+          Everyone who traded on {market.resolution} was paid straight into their wallet
           {market.resolved_at ? ` on ${formatDate(market.resolved_at)}` : ""}.
         </p>
       </div>
@@ -169,7 +169,7 @@ export default async function MarketPage(props: PageProps<"/markets/[id]">) {
         <p className="flex items-center gap-2 font-semibold text-white">
           <Ban className="size-4" /> Market cancelled
         </p>
-        <p className="mt-1 text-muted">Everyone&apos;s stake was refunded to their wallet.{market.admin_note ? ` Reason: ${market.admin_note}` : ""}</p>
+        <p className="mt-1 text-muted">Every amount was refunded to their wallet.{market.admin_note ? ` Reason: ${market.admin_note}` : ""}</p>
       </div>
     );
   } else if (closed) {
@@ -237,7 +237,7 @@ export default async function MarketPage(props: PageProps<"/markets/[id]">) {
       return {
         kind: "backing",
         side,
-        caption: `I'm backing ${sum.main} on "${market.question}" Think I'm wrong? Trade against me on UniPred:`,
+        caption: `I'm on ${sum.main} on "${market.question}" Think I'm wrong? Trade against me on UniPred:`,
       };
     }
     if (sum?.kind === "won") {
@@ -358,7 +358,7 @@ export default async function MarketPage(props: PageProps<"/markets/[id]">) {
 
         <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2">
           {positionRows.length > 0 && (
-            <div id="your-bets" className="scroll-mt-20 space-y-1.5 rounded-xl border border-line p-3">
+            <div id="your-trades" className="scroll-mt-20 space-y-1.5 rounded-xl border border-line p-3">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">Your trades</p>
               {positionRows.map((r) => (
                 <div key={r.outcome} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">

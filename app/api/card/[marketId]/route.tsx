@@ -11,7 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { Market, Position } from "@/lib/types";
 
 /**
- * Personal "I won / I lost / I'm backing" card for the signed-in user's trade on a market.
+ * Personal "I won / I lost / I'm on" card for the signed-in user's trade on a market.
  * Only the owner can generate it: positions are read through RLS with their own session.
  */
 
@@ -64,7 +64,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/card/[market
   const hedged = summary.perSide.length > 1;
   const sideBreakdown = summary.perSide.map((p) => `${formatNaira(p.stakeKobo)} on ${p.outcome}`).join(" + ");
 
-  // Candles from the real trading history: YES share of the pot after every trade.
+  // Candles from the real trading history: YES share of the market after every trade.
   const yesShare = marketProbYes(market);
   const opened = new Date(market.approved_at ?? market.created_at).getTime();
   const lastT = market.resolved_at ? new Date(market.resolved_at).getTime() : Date.now();
@@ -89,7 +89,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/card/[market
     card = {
       ...common,
       kind: "backing",
-      headline: `I'm backing ${summary.main}`,
+      headline: `I'm on ${summary.main}`,
       amount: `~${formatNaira(summary.returnedKobo)}`,
       detail: hedged ? `Hedged: ${sideBreakdown}` : `What I'd get if ${summary.main} wins and trading closed now`,
       status: "Still live",
@@ -102,7 +102,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/card/[market
       amount: formatNaira(summary.returnedKobo),
       detail:
         summary.netKobo === 0
-          ? "Called it right · stake back (nobody took the other side)"
+          ? "Called it right · amount back (nobody took the other side)"
           : onlySide
             ? `${formatSignedNaira(summary.netKobo)} profit on my ${onlySide} trade`
             : `${formatSignedNaira(summary.netKobo)} profit · called it right`,

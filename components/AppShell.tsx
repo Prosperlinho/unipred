@@ -19,7 +19,7 @@ import { Toaster } from "./Toaster";
 import { PwaSetup } from "./AppAlerts";
 import { PullToRefresh } from "./PullToRefresh";
 import { NotificationsGate } from "./NotificationsGate";
-import { SponsorCarousel } from "./SponsorCarousel";
+import { SponsorBar } from "./SponsorBar";
 import { createClient } from "@/lib/supabase/server";
 
 export async function AppShell({ children }: { children: ReactNode }) {
@@ -67,12 +67,7 @@ export async function AppShell({ children }: { children: ReactNode }) {
               : null
           }
         />
-        {sponsorBanners.length > 0 && (
-          // Pinned under the header: stays on screen while scrolling, swipes through every sponsor.
-          <div className="sticky top-14 z-30 bg-bg/95 px-3 py-2 backdrop-blur sm:px-4" role="region" aria-label="Sponsors">
-            <SponsorCarousel banners={sponsorBanners} compact className="mx-auto max-w-3xl" />
-          </div>
-        )}
+        <SponsorBar banners={sponsorBanners} />
         {profile?.is_banned && (
           <div className="flex items-start justify-center gap-2 bg-no/15 px-4 py-2 text-center text-xs font-medium text-no">
             <ShieldAlert className="mt-0.5 size-4 shrink-0" />

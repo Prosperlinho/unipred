@@ -10,7 +10,7 @@ About 20 minutes. You need a Supabase account and a Paystack account. Both are f
    2. `supabase/migrations/0002_schools.sql` (the university list)
    3. `supabase/migrations/0003_all_universities.sql` (all 330 NUC-approved universities)
    4. `supabase/migrations/0004_templates_autoapprove_referrals.sql` (rule template, auto-approval, naira wording, referrals)
-   5. `supabase/migrations/0005_pool_betting.sql` (pool betting: UniPred never risks its own money)
+   5. `supabase/migrations/0005_pool_betting.sql` (pool trading: UniPred never risks its own money)
    6. Every later migration in order (`0006` … `0034_ai_market_drafts.sql`), or paste the ones you need. `0034` adds the AI news-draft queue.
    7. *(optional)* `supabase/optional_starter_markets.sql`: opens 6 sample markets. Change `v_school` at the top to your launch university first.
 3. Open **Authentication → URL Configuration**:
@@ -56,10 +56,10 @@ Log out and back in. You'll see **Admin** in the header.
 | Action | What happens |
 | --- | --- |
 | Deposit | Paystack checkout → verified server-side and by webhook → wallet credited once |
-| Bet | Pool betting (`place_bet`): the stake leaves the wallet and goes into the market's YES or NO pot |
-| Resolve | Admin picks YES/NO → each winner gets their stake back + a share of the losing pot (in proportion to their stake), minus UniPred's fee on those winnings (`settings.pool_fee_bps`, default 10%) |
-| No other side | Nobody bet on the losing side → winners get their stake back. Nobody backed the winner → everyone is refunded |
-| Cancel | Admin cancels → everyone's stake is refunded |
+| Trade | Pool trading (`place_bet` internally): the amount leaves the wallet and goes into the market's YES or NO pool |
+| Resolve | Admin picks YES/NO → each correct trader gets their amount back + a share of the other pool (in proportion to their amount), minus UniPred's fee on that profit (`settings.pool_fee_bps`, default 10%) |
+| No other side | Nobody traded on the other side → correct traders get their amount back. Nobody traded on the correct side → everyone is refunded |
+| Cancel | Admin cancels → every amount is refunded |
 | Withdraw | User requests → amount is held → admin approves → Paystack transfer → webhook marks it paid (or refunds on failure) |
 
 UniPred never puts its own money into a market, so there is no liquidity to fund and no risk per market: it only
@@ -70,7 +70,7 @@ Every balance change is written to the `ledger` table with the balance after it,
 Change the fee and limits any time:
 
 ```sql
--- pool_fee_bps: UniPred's cut of the winnings (1000 = 10%)
+-- pool_fee_bps: UniPred's cut of the profit (1000 = 10%)
 update public.settings set pool_fee_bps = 1000, min_trade_kobo = 10000,
   min_deposit_kobo = 10000, min_withdrawal_kobo = 100000 where id = 1;
 ```
@@ -133,6 +133,6 @@ form is filled in for them to check and submit.
 ## Before going live with real naira
 
 - Get the gaming licence(s) your lawyer advises (state-level since the Nov 2024 Supreme Court ruling; FSGRN's URC for multiple states).
-- Get Paystack's written approval for betting on your account.
+- Get Paystack's written approval for this product category on your account.
 - Add identity verification (BVN/NIN) before withdrawals.
 - Then swap `PAYSTACK_SECRET_KEY` to the `sk_live_...` key and set the **Live** webhook URL.

@@ -94,7 +94,7 @@ export default async function RoomPage(props: PageProps<"/rooms/[id]">) {
       )}
       <p className="mt-3 flex items-start gap-2 rounded-2xl border border-amber-400/25 bg-amber-400/5 p-3 text-xs text-amber-100">
         <Info className="mt-0.5 size-4 shrink-0 text-amber-300" />
-        Results in this room are decided by the host, @{hostName}, not by UniPred. Only stake with hosts you trust.
+        Results in this room are decided by the host, @{hostName}, not by UniPred. Only trade with hosts you trust.
       </p>
 
       {isHost && !room.suspended && (

@@ -31,10 +31,10 @@ export default async function TermsPage() {
     >
       <Clause n={1} title="What UniPred is">
         <p>
-          UniPred is a prediction platform where members back YES or NO on the outcome of events, mostly about university
+          UniPred is a prediction platform where members trade YES or NO on the outcome of events, mostly about university
           life in Nigeria. New markets use live prices: members buy YES or NO shares at the current price and each winning
-          share pays ₦100. Older pot markets use pool trading: stakes go into a pot for each side and winners share the
-          losing side&apos;s pot, as described in the House Rules.
+          share pays ₦100. Older pool markets use pool trading: amounts go into a pool for each side and the winning side shares the
+          other side, as described in the House Rules.
         </p>
         <p>
           While UniPred runs in test mode, payments use test cards and no real money moves. Before real-money operation,
@@ -90,7 +90,7 @@ export default async function TermsPage() {
         <ul className="list-disc space-y-1 pl-5">
           <li>
             Once confirmed, a trade can&apos;t be changed. Cash-out opens halfway to closing: on live-price markets you
-            sell part or all of your shares at the live price, which can mean a profit or a loss; on pot markets you
+            sell part or all of your shares at the live price, which can mean a profit or a loss; on pool markets you
             receive the amount taken out minus a {exitFee}% exit fee. After closing, trades can&apos;t be cashed out.
           </li>
           <li>Prices and payout figures shown before you trade can move as others trade before closing.</li>
@@ -99,10 +99,10 @@ export default async function TermsPage() {
             except where we made a clear error, which we will correct.
           </li>
           <li>
-            On pot markets, UniPred&apos;s fee is {fee}% of the winnings paid from the losing pot. Fees may change for
+            On pool markets, UniPred&apos;s fee is {fee}% of the profit paid from the other side. Fees may change for
             future markets.
           </li>
-          <li>Markets may be cancelled with all stakes refunded in the situations described in the House Rules.</li>
+          <li>Markets may be cancelled with all amounts refunded in the situations described in the House Rules.</li>
         </ul>
       </Clause>
 
@@ -117,7 +117,7 @@ export default async function TermsPage() {
       <Clause n={7} title="Invite programme">
         <p>
           Members may share an invite link. Once someone who joined through your link is active (at least 5 trades a day
-          on 3 days in a row, Lagos time), you earn {ref}% of UniPred&apos;s fee on the share of the pot their trades made
+          on 3 days in a row, Lagos time), you earn {ref}% of UniPred&apos;s fee on the share of the market their trades made
           up, for every market that resolves after they became active. Markets that resolved before your friend became
           active earn no bonus, and it isn&apos;t paid later. UniPred may agree a different rate with partners. Invite bonuses
           come only out of UniPred&apos;s fee. Inviting yourself or fake accounts is fraud: bonuses earned that way are
@@ -152,7 +152,7 @@ export default async function TermsPage() {
 
       <Clause n={10} title="Play responsibly">
         <p>
-          Only stake money you can afford to lose. Never borrow, or use school fees or money meant for essentials, to
+          Only trade with money you can afford to lose. Never borrow, or use school fees or money meant for essentials, to
           trade. If trading stops being fun, take a break and talk to someone you trust. You can ask us at{" "}
           <SupportContact /> to close your account.
         </p>

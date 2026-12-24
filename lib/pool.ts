@@ -5,10 +5,10 @@ import type { Market, Outcome } from "./types";
  * Pool (parimutuel) trading. Mirrors place_bet / resolve_market in
  * supabase/migrations/0005_pool_betting.sql so the UI shows exactly what gets paid.
  *
- *   winner's payout = stake + stake / (winning pot) * (losing pot) * (1 - fee)
+ *   winner's payout = stake + stake / (winning side) * (other side) * (1 - fee)
  *
  * UniPred never adds money: if nobody traded on the losing side, winners get their
- * stake back; if nobody backed the winning side, everyone is refunded.
+ * amount back; if nobody traded on the winning side, everyone is refunded.
  * Markets that finished before the switch used the old fixed-odds engine ("amm").
  */
 
@@ -44,7 +44,7 @@ export interface BetEstimate {
 export const AMM_TRADE_FEE_BPS = 200;
 
 /**
- * What a new trade would pay: pot markets assume trading closed right after it;
+ * What a new trade would pay: pool markets assume trading closed right after it;
  * house-liquidity markets ("amm") quote the shares bought at the live price (₦100 per winning share).
  */
 export function estimateBet(
@@ -102,7 +102,7 @@ export interface BetSummary {
   /** "won" / "lost" are judged on the overall result across both sides. */
   kind: "won" | "lost" | "refunded" | "open";
   totalStakeKobo: number;
-  /** Money returned (winnings + refunds). Estimated "if main side wins" while open. */
+  /** Money returned (profit + refunds). Estimated "if main side wins" while open. */
   returnedKobo: number;
   /** returned - staked. */
   netKobo: number;

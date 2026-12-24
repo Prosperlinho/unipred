@@ -2,7 +2,7 @@
 
 import { BellRing, Check, Download, Loader2, Share } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { savePushSubscription } from "@/app/actions/notifications";
+import { removePushSubscription, savePushSubscription } from "@/app/actions/notifications";
 import { useUI } from "@/context/UIContext";
 
 interface InstallPromptEvent extends Event {
@@ -100,6 +100,7 @@ export function AlertsCard() {
   const { canPrompt, standalone, ios } = useInstallState();
   const [pushOn, setPushOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showInstallHelp, setShowInstallHelp] = useState(false);
   const supported = typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window;
 
   useEffect(() => {
@@ -123,7 +124,7 @@ export function AlertsCard() {
         throw e;
       }
       setPushOn(true);
-      toast("Phone notifications are on 🔔");
+      toast("Phone notifications are on.");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't turn on notifications.", "error");
     } finally {
@@ -131,8 +132,29 @@ export function AlertsCard() {
     }
   };
 
+  const disablePush = async () => {
+    setBusy(true);
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        await removePushSubscription(sub.endpoint).catch(() => undefined);
+        await sub.unsubscribe().catch(() => undefined);
+      }
+      setPushOn(false);
+      toast("Phone notifications are off for this phone.");
+    } catch {
+      toast("Could not turn off notifications. Try again.", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const install = async () => {
-    if (!deferredPrompt) return;
+    if (!deferredPrompt) {
+      setShowInstallHelp(true);
+      return;
+    }
     await deferredPrompt.prompt();
     await deferredPrompt.userChoice;
     deferredPrompt = null;
@@ -141,30 +163,35 @@ export function AlertsCard() {
 
   return (
     <section className="rounded-3xl border border-brand/30 bg-linear-to-br from-brand/10 to-card p-4">
-      <p className="font-bold text-white">Never miss a result</p>
-      <p className="mt-0.5 text-xs text-muted">Get a ping when you win, when a market you traded on is closing, and when new ones drop.</p>
+      <p className="font-bold text-white">Notifications and app</p>
+      <p className="mt-0.5 text-xs text-muted">Get a ping when a market you traded on is closing, when results land, and when new markets drop. Install UniPred for a full-screen app on this phone.</p>
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
         {supported && pushOn !== null && (
           <button
             type="button"
             disabled={busy}
-            onClick={pushOn ? undefined : enablePush}
+            onClick={pushOn ? disablePush : enablePush}
             className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition disabled:opacity-60 ${
               pushOn ? "border border-line text-white" : "bg-brand text-black hover:brightness-110"
             }`}
           >
             {busy ? <Loader2 className="size-4 animate-spin" /> : pushOn ? <Check className="size-4" /> : <BellRing className="size-4" />}
-            {pushOn ? "Phone alerts are on" : "Turn on phone alerts"}
+            {pushOn ? "Turn off phone alerts" : "Turn on phone alerts"}
           </button>
         )}
-        {!standalone && canPrompt && (
+        {!standalone && (
           <button
             type="button"
             onClick={install}
             className="flex items-center justify-center gap-2 rounded-xl border border-line py-2.5 text-sm font-bold text-white hover:bg-card-2"
           >
-            <Download className="size-4" /> Add UniPred to home screen
+            <Download className="size-4" /> {ios ? "Install UniPred app" : "Download Android app"}
           </button>
+        )}
+        {standalone && (
+          <p className="flex items-center justify-center gap-2 rounded-xl border border-line py-2.5 text-sm font-bold text-white">
+            <Check className="size-4" /> UniPred app installed
+          </p>
         )}
       </div>
       {!standalone && ios && (
@@ -174,6 +201,11 @@ export function AlertsCard() {
         </p>
       )}
       {!supported && !ios && <p className="mt-2 text-xs text-muted">This browser doesn&apos;t support phone alerts. Try Chrome.</p>}
+      {showInstallHelp && !ios && !standalone && (
+        <p className="mt-3 text-xs text-muted">
+          Chrome installs UniPred as an Android app. Tap the browser menu, then &ldquo;Install app&rdquo; or &ldquo;Add to Home screen&rdquo;. If you do not see it, UniPred may already be installed.
+        </p>
+      )}
     </section>
   );
 }

@@ -147,7 +147,7 @@ export function OnchainPanel() {
             </button>
             <button disabled={busy !== ""} className="rounded-xl border border-line px-3 py-2 font-semibold text-white disabled:opacity-50"
               onClick={() => send(markets, SELECTORS.claim + encodeUint(demoMarketId), "claim")}>
-              Claim winnings
+              Claim profit
             </button>
           </div>
           <p className="text-xs text-muted">First time: Get mock USDC → Approve → Buy. You also need testnet HYPE for gas.</p>

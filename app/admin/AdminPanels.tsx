@@ -102,7 +102,7 @@ export function OpenMarketRow({ market, school, now }: { market: Market; school:
       </Link>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted">
-          YES {formatPct(marketProbYes(market))} · {compactNaira(Number(market.stake_yes_kobo) + Number(market.stake_no_kobo))} in pot · {market.traders} traders
+          YES {formatPct(marketProbYes(market))} · {compactNaira(Number(market.stake_yes_kobo) + Number(market.stake_no_kobo))} in market · {market.traders} traders
         </p>
         {!closed && (
           <button

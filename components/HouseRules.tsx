@@ -16,28 +16,28 @@ export function HouseRules({ feePct, exitFeePct, referralPct, compact = false }:
       title: "How trading works",
       items: [
         <>
-          <b>New markets</b> use live prices: your money buys YES or NO shares at the current price, odds move with every
+          <b>New markets</b> use live prices: your money buys YES or NO shares at the current price, prices move with every
           trade, and each winning share pays <b>₦100</b>.
         </>,
         <>
-          <b>Older pot markets</b> use pool trading: every trade goes into its YES pot or NO pot, and when the result is
-          confirmed, everyone who backed the winning side gets <b>their stake back plus a share of the losing pot</b>, in
+          <b>Older pool markets</b> use pool trading: every trade goes into its YES side or NO side, and when the result is
+          confirmed, everyone who traded on the winning side gets <b>their amount back plus a share of the other side</b>, in
           proportion to how much they traded.
         </>,
         <>
-          On pot markets, UniPred keeps <b>{feePct}% of the winnings</b> as its fee. You never get back less than your
-          stake if you win a pot market.
+          On pool markets, UniPred keeps <b>{feePct}% of the profit</b> as its fee. You never get back less than your
+          amount if your side is correct in a pool market.
         </>,
         <>
-          Prices and payout estimates can move as other people trade, until trading closes.
+          Prices and return estimates can move as other people trade, until trading closes.
         </>,
         <>
           <b>Cash-out opens halfway to closing.</b> On new markets you sell part or all of your shares at the live price,
-          so cashing out can return a profit or a loss. On pot markets you get back the amount you take out minus a{" "}
+          so cashing out can return a profit or a loss. On pool markets you get back the amount you take out minus a{" "}
           <b>{exitFeePct}% exit fee</b>.
         </>,
         <>
-          On pot markets, if nobody traded on the losing side, winners get their stake back. If nobody backed the winning
+          On pool markets, if nobody traded on the losing side, winners get their amount back. If nobody traded on the winning
           side, everyone is refunded.
         </>,
       ],
@@ -53,14 +53,14 @@ export function HouseRules({ feePct, exitFeePct, referralPct, compact = false }:
         <>Winners are paid straight to their wallet as soon as a UniPred admin confirms the result.</>,
         <>
           If the source hasn&apos;t confirmed an outcome within 7 days of closing, or a market turns out to be unclear or
-          unfair, it is cancelled and every stake is refunded in full.
+          unfair, it is cancelled and every amount is refunded in full.
         </>,
       ],
     },
     {
       title: "Your account and your money",
       items: [
-        <>You must be 18 or older. Only stake money you can afford to lose.</>,
+        <>You must be 18 or older. Only trade with money you can afford to lose.</>,
         <>
           <b>One person, one account.</b> Your full name is locked at sign-up and must match your bank account.
         </>,

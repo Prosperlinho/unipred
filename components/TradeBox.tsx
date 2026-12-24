@@ -30,7 +30,7 @@ interface Props {
   /** Kobo the user has in each pot (for cash-out). */
   myStakes: Partial<Record<Outcome, number>>;
   exitFeeBps: number;
-  /** "amm" = house liquidity: odds move with each trade and cash-out is at the live price. */
+  /** "amm" = house liquidity: prices move with each trade and cash-out is at the live price. */
   engine?: "pool" | "amm";
   poolYes?: number;
   poolNo?: number;
@@ -142,7 +142,7 @@ export function TradeBox(props: Props) {
               <>Prices move as people trade</>
             ) : (
               <>
-                In the pot <span className="font-semibold tabular-nums text-white">{formatNaira(total)}</span>
+                in the market <span className="font-semibold tabular-nums text-white">{formatNaira(total)}</span>
               </>
             )}
           </span>
@@ -210,7 +210,7 @@ export function TradeBox(props: Props) {
                 {s}
                 {amm && <span className="ml-1.5 tabular-nums">₦{Math.round((s === "YES" ? yesShare : 1 - yesShare) * 100)}</span>}
               </span>
-              <span className="text-xs tabular-nums opacity-80">{formatPct(s === "YES" ? yesShare : 1 - yesShare)} {amm ? "chance" : "of the pot"}</span>
+              <span className="text-xs tabular-nums opacity-80">{formatPct(s === "YES" ? yesShare : 1 - yesShare)} {amm ? "chance" : "of the market"}</span>
             </button>
           );
         })}
@@ -286,7 +286,7 @@ export function TradeBox(props: Props) {
             </div>
             <p className="mt-2 rounded-lg bg-card px-2.5 py-1.5 text-[11px] text-muted">
               Worth about <b className="text-white">{formatNaira(sellNowKobo)}</b> if you sold straight away (fees + price move), so
-              you only profit if the odds move your way or {side} wins.
+              you only profit if the prices move your way or {side} wins.
             </p>
             <div className="mt-2 flex items-center justify-between border-t border-line pt-2 text-xs text-muted">
               <span>{side} price</span>
@@ -308,15 +308,15 @@ export function TradeBox(props: Props) {
             <p className="text-xs text-muted">
               {otherPot > 0 ? (
                 <>
-                  <span className="font-semibold text-white">{formatSignedNaira(est.profitKobo)}</span> profit. Lose your stake if{" "}
+                  <span className="font-semibold text-white">{formatSignedNaira(est.profitKobo)}</span> profit. Lose your amount if{" "}
                   {other} wins.
                 </>
               ) : (
-                <>No one is on {other} yet, so you&apos;d only get your stake back.</>
+                <>No one is on {other} yet, so you&apos;d only get your amount back.</>
               )}
             </p>
             <div className="mt-2 flex items-center justify-between border-t border-line pt-2 text-xs text-muted">
-              <span>YES share of the pot</span>
+              <span>YES share of the market</span>
               <span className="inline-flex items-center gap-1 tabular-nums">
                 {formatPct(yesShare)}
                 <ArrowRight className="size-3" />
@@ -326,7 +326,7 @@ export function TradeBox(props: Props) {
           </>
         ) : (
           <p className="text-sm text-muted">
-            Enter an amount to see your payout.
+            Enter an amount to see your return.
           </p>
         )}
       </div>
@@ -334,8 +334,8 @@ export function TradeBox(props: Props) {
       <p className="flex gap-1.5 text-[11px] leading-relaxed text-muted">
         <Info className="mt-0.5 size-3.5 shrink-0" />
         {amm
-          ? "Odds move with every trade · each winning share pays ₦100 · cash out from halfway, at the live price."
-          : `Estimate only · ${feeBps / 100}% fee on winnings · ${props.exitFeeBps / 100}% fee to cash out early.`}
+          ? "prices move with every trade · each winning share pays ₦100 · cash out from halfway, at the live price."
+          : `Estimate only · ${feeBps / 100}% fee on profit · ${props.exitFeeBps / 100}% fee to cash out early.`}
       </p>
 
       {error && (
@@ -357,15 +357,15 @@ export function TradeBox(props: Props) {
       </button>
 
       {confirming && est && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/80 sm:items-center sm:p-4" role="alertdialog" aria-modal="true" aria-labelledby="confirm-bet-title">
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/80 sm:items-center sm:p-4" role="alertdialog" aria-modal="true" aria-labelledby="confirm-trade-title">
           <div className="w-full animate-sheet-up rounded-t-2xl border border-line bg-bg p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:max-w-md sm:animate-pop-in sm:rounded-2xl">
-            <p id="confirm-bet-title" className="flex items-center gap-2 font-bold text-white">
+            <p id="confirm-trade-title" className="flex items-center gap-2 font-bold text-white">
               <AlertTriangle className="size-5 text-amber-300" /> Confirm your trade
             </p>
             <p className="mt-1 text-sm text-muted">{props.question}</p>
             <div className="mt-3 grid grid-cols-2 gap-2 text-center">
               <div className="rounded-xl bg-card p-3">
-                <p className="text-[10px] uppercase tracking-wide text-muted">You stake</p>
+                <p className="text-[10px] uppercase tracking-wide text-muted">You put in</p>
                 <p className="text-lg font-extrabold tabular-nums text-white">{formatNaira(stakeKobo)}</p>
                 <p className={`text-xs font-bold ${side === "YES" ? "text-yes" : "text-no"}`}>on {side}</p>
               </div>
@@ -382,7 +382,7 @@ export function TradeBox(props: Props) {
               <li>
                 • {amm ? "Odds can move before your trade goes through. Cash-out opens halfway to closing, at the live price." : `Payout is an estimate. Cash-out opens halfway to closing and costs ${props.exitFeeBps / 100}%.`}
               </li>
-              <li>• 18+. Only stake what you can afford to lose.</li>
+              <li>• 18+. Only trade with what you can afford to lose.</li>
             </ul>
             <p className="mt-2 text-[11px] text-muted">
               By confirming you agree to the{" "}
@@ -418,7 +418,7 @@ export function TradeBox(props: Props) {
           variant="subtle"
           label={stakeKobo > 0 ? `Share this trade (${formatNaira(stakeKobo)} on ${side})` : `Share a ${side} trade link`}
           path={`/markets/${marketId}?side=${side}${stakeKobo > 0 ? `&amount=${Math.round(stakeKobo / 100)}` : ""}`}
-          text={`I'm backing ${side} on "${props.question}"${stakeKobo > 0 ? ` with ${formatNaira(stakeKobo)}` : ""}. Think I'm wrong? Take the other side on UniPred:`}
+          text={`I'm on ${side} on "${props.question}"${stakeKobo > 0 ? ` with ${formatNaira(stakeKobo)}` : ""}. Think I'm wrong? Take the other side on UniPred:`}
           refUsername={props.refUsername}
         />
       </div>
