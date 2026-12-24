@@ -34,6 +34,9 @@ let leaderboardCache: { at: number; rows: { rank: number; username: string; prof
 // agent context can be 20s old. Money stays safe: place_bet_for is
 // authoritative and room membership is rechecked before a room trade.
 const listCache = new Map<string, { at: number; rows: MarketRowCache[] }>();
+// Last time the site link was suggested per chat, so steering a
+// drifting conversation back never turns into link spam.
+const lastSiteLinkAt = new Map<string, number>();
 type MarketRowCache = Record<string, unknown> & { roomName?: string };
 
 /**
@@ -114,6 +117,32 @@ async function handlePost(req: Request) {
     const cur = groupMemory.get(chatKey);
     return cur && Date.now() - cur.at < 2 * 60 * 60_000 ? cur.turns : [];
   };
+  // Site link steering (2026-12-24): suggest the page when it helps,
+  // never spam it. Suppressed for 30 minutes per chat after a send,
+  // and while a recent bot turn in memory already carries it.
+  // Register/link guidance always carries the full link. That is the
+  // one place a member must not have to guess the address.
+  const SITE_LINK = "https://unipred.site";
+  const siteLinkRecent = () =>
+    Date.now() - (lastSiteLinkAt.get(chatKey) || 0) < 30 * 60_000
+    || [...history(), ...groupHistory()].some((t) => t.role === "unipred" && t.text.includes("unipred.site"));
+  const siteLine = () => {
+    if (siteLinkRecent()) return "";
+    lastSiteLinkAt.set(chatKey, Date.now());
+    if (lastSiteLinkAt.size > 500) lastSiteLinkAt.delete(lastSiteLinkAt.keys().next().value as string);
+    return `\n\nFull page here: ${SITE_LINK}`;
+  };
+  // Model chat replies may carry the link when steering. Mark it sent
+  // so the next replies stay clean. If it was already sent recently,
+  // strip the link sentence instead of repeating it.
+  const guardSiteLink = (text: string) => {
+    if (!text.includes("unipred.site")) return text;
+    if (!siteLinkRecent()) { lastSiteLinkAt.set(chatKey, Date.now()); return text; }
+    const stripped = text
+      .replace(/[^.!?\n]*https?:\/\/unipred\.site[^.!?\n]*[.!?]?/gi, "")
+      .replace(/\n{3,}/g, "\n\n").replace(/[ \t]+/g, " ").trim();
+    return stripped || "Reply \"show markets\" and we start from there.";
+  };
   // Fresh headlines only when the question needs them. Cached 10 min,
   // raced at 2.5s so news can never make the bot ghost.
   const freshNews = async (question: string): Promise<string[]> => {
@@ -151,7 +180,7 @@ async function handlePost(req: Request) {
     .trim();
   const reply = (t: string) => { logTiming("reply"); return Response.json({ reply: cleanVoice(t) }); };
   const silent = () => { logTiming("silent"); return Response.json({ reply: null }); };
-  const RULES = "Wanna trade? Reply or tag me and talk normal.\n\"show markets\"\nReply to a card: \"buy yes 5000\"\n\"create market: will our department win Friday? 3d\"\n\"who is winning?\"\n\"my rooms\"\nDM \"balance\" for your balance. Balances stay private here.\n\nHeads up. If you talk trade with me, I place it straight away. No confirmation.\nBackup commands still work. !markets, !trade yes CODE 500";
+  const RULES = "Wanna trade? Reply or tag me and talk normal.\n\"show markets\"\nReply to a card: \"buy yes 5000\"\n\"create market: will our department win Friday? 3d\"\n\"who is winning?\"\n\"my rooms\"\nDM \"balance\" for your balance. Balances stay private here.\n\nHeads up. If you talk trade with me, I place it straight away. No confirmation.\nBackup commands still work. !markets, !trade yes CODE 500\nFull page: https://unipred.site";
   const baseCode = (question: string) =>
     question.replace(/[^a-z0-9 ]/gi, "").split(" ").filter((w) => w.length > 2).slice(0, 2).map((w) => w.slice(0, 3)).join("").toUpperCase().slice(0, 6) || "MKT";
   const codeOf = (m: { code?: string | null; question: string }) =>
@@ -455,7 +484,7 @@ async function handlePost(req: Request) {
     return reply(`How much on #${pend.code} ${pend.outcome}? Reply like "5000".`);
   };
 
-  const LINK_GUIDE = "Register free at unipred.site. If you already have an account, log in. Then go to Settings, WhatsApp trading. Get your 6 digit code and DM it to me here. Send it like this. link <code>. After that, I can trade for you from the group.";
+  const LINK_GUIDE = "Register free at https://unipred.site. If you already have an account, log in. Then go to Settings, WhatsApp trading. Get your 6 digit code and DM it to me here. Send it like this. link <code>. After that, I can trade for you from the group.";
   const blockedUnlinked = (what: string) => reply(`You can chat with me and view markets and the leaderboard. But ${what} needs a registered, linked UniPred account.\n\n${LINK_GUIDE}`);
   if (bang && !msg) return reply(senderLink ? RULES : `${RULES}\n\n${LINK_GUIDE}`);
   const linkCmd = msg.match(/^(?:link\s+)?<?(\d{6})>?$/i);
@@ -467,7 +496,7 @@ async function handlePost(req: Request) {
       .eq("code_hash", codeHash)
       .maybeSingle();
     if (!code || code.used_at || new Date(code.expires_at).getTime() < Date.now())
-      return reply("That code is wrong or expired. Get a fresh one at unipred.site. Settings, then WhatsApp trading.");
+      return reply("That code is wrong or expired. Get a fresh one at https://unipred.site. Settings, then WhatsApp trading.");
     await admin.from("whatsapp_link_codes").update({ used_at: new Date().toISOString() }).eq("code_hash", codeHash);
     // One number per account: relinking replaces the old number.
     await admin.from("whatsapp_links").delete().eq("user_id", code.user_id).neq("phone", cleanPhone);
@@ -485,7 +514,7 @@ async function handlePost(req: Request) {
   // !info is for newcomers, so it must answer before the link gate —
   // unlinked group members are exactly who need UniPred explained first.
   if (/^(info|what is unipred\??)$/i.test(msg))
-    return reply("UniPred is a prediction market. Digital Dealer founded it. It is built for everyone. You predict YES or NO on university happenings, exams, events and campus community gist. Trade with your balance. Collect when you are right.\n\nHere in WhatsApp, reply \"show markets\". Then reply to a card with \"buy yes 5000\". No commands needed. Anyone can chat with me and view markets. Trading needs a registered, linked account." + (senderLink ? "" : `\n\n${LINK_GUIDE}`));
+    return reply("UniPred is a prediction market. Digital Dealer founded it. It is built for everyone. You predict YES or NO on university happenings, exams, events and campus community gist. Trade with your balance. Collect when you are right.\n\nHere in WhatsApp, reply \"show markets\". Then reply to a card with \"buy yes 5000\". No commands needed. Anyone can chat with me and view markets. Trading needs a registered, linked account." + (senderLink ? siteLine() : `\n\n${LINK_GUIDE}`));
 
 
   // Pending follow-up BEFORE greeting/agent: if the bot just asked
@@ -585,6 +614,18 @@ async function handlePost(req: Request) {
     const today = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
     return reply(`Today is ${today}, Lagos time.`);
   }
+  // Explicit link ask always gets the page, repeat guard or not.
+  if (/\b(send|share|drop|give|show)\b[^.]{0,25}\b(link|site|website|page|url)\b/i.test(msg)
+      || /\b(what|where)\b[^.]{0,30}\b(link|website|site|page)\b/i.test(msg)
+      || /\bunipred (link|site|website|page)\b/i.test(msg)
+      || /\bwhere (do i|can i) (register|sign ?up|join)\b/i.test(msg)) {
+    lastSiteLinkAt.set(chatKey, Date.now());
+    const text = senderLink
+      ? `Here: ${SITE_LINK}. Markets, leaderboard and your account live there.`
+      : `Here: ${SITE_LINK}. Register free there, then link your WhatsApp in Settings so you can trade from the group.`;
+    remember(msg, text);
+    return reply(text);
+  }
   // Founder/admin identity, answered deterministically. Anyone may
   // ask. Only the verified linked admin account is recognised as
   // Digital Dealer. Claims from anyone else get corrected plainly.
@@ -592,11 +633,13 @@ async function handlePost(req: Request) {
     const founderText = founderReply(msg, isFounder ? "founder" : senderLink ? "linked" : "unlinked");
     if (founderText) { remember(msg, founderText); return reply(founderText); }
   }
-  const GREETING = (isFounder ? "Digital Dealer. UniPred here." : "UniPred here.")
+  // Function, not a constant: siteLine() marks the link sent, so it
+  // must only run when the greeting is actually returned.
+  const GREETING = () => (isFounder ? "Digital Dealer. UniPred here." : "UniPred here.")
     + " We predict YES or NO on university happenings, exams, events and campus community gist. Built for everyone, not just students.\n\nWanna trade? Reply or tag me.\n\"show markets\"\nReply to a card: \"buy yes 5000\"\n\"who is winning?\""
-    + (senderLink ? "" : `\n\nAnyone can chat and view markets with me. To trade, register and link once. ${LINK_GUIDE}`);
+    + (senderLink ? siteLine() : `\n\nAnyone can chat and view markets with me. To trade, register and link once. ${LINK_GUIDE}`);
   if (/^(hi+|hello+|hey+|yo|sup|hiya|how far|good (morning|afternoon|evening)|thanks|thank you|who are you|what can you do)(\s+there)?[!. ]*$/i.test(msg))
-    return reply(GREETING);
+    return reply(GREETING());
   // Common small talk, answered without a model call. Fast and free.
   if (/^(how are you( doing)?|how is it going|how body|you good|are you (ok|okay|there|awake))[?!. ]*$/i.test(msg))
     return reply("I am good. Markets are open. Reply \"show markets\" and pick your side.");
@@ -659,9 +702,9 @@ async function handlePost(req: Request) {
     try {
       const list = await loadList();
       const smart = smartReply(list);
-      if (smart) { remember(msg, smart); return reply(smart); }
+      if (smart) { const text = smart + siteLine(); remember(msg, text); return reply(text); }
       const intent = await parseWhatsAppAgent(msg, agentMarkets(list), quotedCode,
-        { history: history(), groupHistory: groupHistory(), news: await freshNews(msg), quotedText: String(quoted_text ?? ""), linked: false, founder: false });
+        { history: history(), groupHistory: groupHistory(), news: await freshNews(msg), quotedText: String(quoted_text ?? ""), linked: false, founder: false, siteLinkRecent: siteLinkRecent() });
       mark("agent_unlinked");
       // The model only parses; every gate below is deterministic.
       if (intent.action === "markets")
@@ -676,8 +719,9 @@ async function handlePost(req: Request) {
       if ((intent.action === "chat" || intent.action === "ask" || intent.action === "info") && intent.reply) {
         // Never let a model reply invent a balance for an unlinked member.
         if (/balance[^.]{0,40}₦\s?[\d,]+/i.test(intent.reply)) return blockedUnlinked("checking a balance");
-        remember(msg, intent.reply);
-        return reply(intent.reply);
+        const text = guardSiteLink(intent.reply);
+        remember(msg, text);
+        return reply(text);
       }
     } catch { /* converse fallback below */ }
     return reply(/\?$/.test(msg) ? "Good question. I am slow just now. Ask me again, or reply \"show markets\" and we start from there. Trading needs a registered, linked account." : "I hear you. Reply \"show markets\" or \"who is winning?\" to look around. Trading needs a registered, linked account.");
@@ -714,7 +758,7 @@ async function handlePost(req: Request) {
     {
       const list = await loadList();
       const smart = smartReply(list);
-      if (smart) { remember(msg, smart); return reply(smart); }
+      if (smart) { const text = smart + siteLine(); remember(msg, text); return reply(text); }
     }
     const opinion = msg.match(/^(?:what do you think(?: about)?|your (?:take|view)(?: on)?|price of|how much is)\s+(?:the\s+)?#?([a-z0-9]{2,10})\s*(?:market)?\??$/i)
       || (quotedCode && /^(what do you think|your (take|view)|price\??|odds\??)$/i.test(msg) ? [msg, quotedCode] : null);
@@ -724,7 +768,7 @@ async function handlePost(req: Request) {
       if (market) {
         const yes = yesPct(market);
         const read = yes >= 65 ? "Most people here think it happens." : yes <= 35 ? "Most people here doubt it." : "The group is split on it.";
-        return reply(`#${codeOf(market)} YES is at ${yes}%. ${read} You buying, or just watching?`);
+        return reply(`#${codeOf(market)} YES is at ${yes}%. ${read} You buying, or just watching?` + siteLine());
       }
     }
   }
@@ -734,7 +778,7 @@ async function handlePost(req: Request) {
     let intent;
     try {
       intent = await parseWhatsAppAgent(msg, agentMarkets(list), quotedCode,
-        { history: history(), groupHistory: groupHistory(), news: await freshNews(msg), quotedText: String(quoted_text ?? ""), linked: true, founder: isFounder });
+        { history: history(), groupHistory: groupHistory(), news: await freshNews(msg), quotedText: String(quoted_text ?? ""), linked: true, founder: isFounder, siteLinkRecent: siteLinkRecent() });
       mark("agent_linked");
     } catch {
       return reply("I am slow right now. Reply to a market card with \"buy yes 5000\". Or use the backup. !trade yes CODE 500");
@@ -742,8 +786,8 @@ async function handlePost(req: Request) {
     // Tagged/reply smalltalk the agent calls "none" still gets a friendly
     // answer with examples — silence only for untagged casual chat, which
     // never reaches this route.
-    if (intent.action === "chat") { const text = intent.reply || "I hear you. Reply \"show markets\" to see open markets, or name the side you are eyeing."; remember(msg, text); return reply(text); }
-    if (intent.action === "none") return reply(GREETING);
+    if (intent.action === "chat") { const text = guardSiteLink(intent.reply || "I hear you. Reply \"show markets\" to see open markets, or name the side you are eyeing."); remember(msg, text); return reply(text); }
+    if (intent.action === "none") return reply(GREETING());
     if (intent.action === "ask" || intent.confidence < 0.5) {
       // Remember the partial trade so "Yes"/"5000" next completes it.
       const writtenAmt = [...msg.matchAll(/(?<![a-z0-9])(\d[\d,]*(?:\.\d+)?)\s*(k)?\b/gi)]
@@ -786,7 +830,7 @@ async function handlePost(req: Request) {
     lastMarketsAt.set(cleanPhone, now);
     if (marketsCmd[1]?.trim()) return roomMarketsReply(marketsCmd[1].trim());
     const list = await loadList();
-    return reply(list.length ? "Open markets\n\n" + list.map((m) => card(m)).join("\n\n") : "No open markets right now. Reply \"create market: will ...? 3d\" to start one.");
+    return reply(list.length ? "Open markets\n\n" + list.map((m) => card(m)).join("\n\n") + siteLine() : "No open markets right now. Reply \"create market: will ...? 3d\" to start one." + siteLine());
   }
   if (/^info$/i.test(msg)) return reply("UniPred is a prediction market built for everyone. Predict YES or NO on university happenings, exams, events and campus community gist. Trade with your balance. Collect when you are right. Reply \"show markets\" to start.");
 
