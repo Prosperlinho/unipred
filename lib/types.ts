@@ -139,9 +139,11 @@ export interface Withdrawal {
   id: string;
   user_id: string;
   amount_kobo: number;
-  bank_name: string;
-  account_number: string;
-  account_name: string;
+  bank_name: string | null;
+  account_number: string | null;
+  account_name: string | null;
+  destination_type?: "bank" | "wallet";
+  wallet_address?: string | null;
   status: WithdrawalStatus;
   admin_note: string | null;
   created_at: string;

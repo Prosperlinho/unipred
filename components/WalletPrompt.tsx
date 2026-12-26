@@ -59,13 +59,13 @@ export function WalletPrompt({ username, hasWallet }: { username: string; hasWal
     <div className="fixed inset-x-3 bottom-20 z-50 mx-auto max-w-md rounded-3xl border border-brand/40 bg-card p-5 shadow-2xl md:bottom-6" role="dialog" aria-label="Create your wallet">
       <h2 className="font-extrabold text-white">Create your wallet</h2>
       <p className="mt-1 text-sm text-muted">
-        One fingerprint creates your Elysium wallet. Airdrop and leaderboard payouts in real USDC or HYPE will go to
+        Create your wallet in one tap. Airdrop and leaderboard payouts in real USDC or HYPE will go to
         this address. Your balance and trading keep working either way.
       </p>
       {message && <p className="mt-3 rounded-xl border border-line bg-bg p-3 text-sm text-white">{message}</p>}
       <div className="mt-4 flex flex-wrap gap-2">
         <button type="button" onClick={create} disabled={pending} className="rounded-full bg-brand px-4 py-2 text-sm font-bold text-black disabled:opacity-50">
-          {pending ? "Creating..." : "Create wallet with passkey"}
+          {pending ? "Creating..." : "Create wallet"}
         </button>
         <Link href="/settings#airdrop" onClick={later} className="rounded-full border border-line px-4 py-2 text-sm font-bold text-white">
           Paste my own address

@@ -75,10 +75,17 @@ export async function approveWithdrawal(id: string): Promise<ActionResult<string
   const admin = createAdminClient();
   const { data: w } = await admin
     .from("withdrawals")
-    .select("id, amount_kobo, recipient_code, status")
+    .select("id, amount_kobo, recipient_code, status, destination_type, wallet_address")
     .eq("id", id)
-    .maybeSingle<{ id: string; amount_kobo: number; recipient_code: string; status: string }>();
+    .maybeSingle<{ id: string; amount_kobo: number; recipient_code: string | null; status: string; destination_type?: string; wallet_address?: string | null }>();
   if (!w || w.status !== "pending") return { ok: false, error: "This withdrawal is no longer pending." };
+  if (w.destination_type === "wallet") {
+    // No relayer yet: admin sends testnet USDC to w.wallet_address, then this marks it paid.
+    await admin.rpc("complete_withdrawal", { p_id: w.id });
+    refreshAll();
+    return { ok: true, value: `Marked paid. Send testnet USDC to ${w.wallet_address}.` };
+  }
+  if (!w.recipient_code) return { ok: false, error: "No bank recipient on this withdrawal." };
 
   try {
     const t = await paystack.transfer({

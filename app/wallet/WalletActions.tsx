@@ -50,6 +50,7 @@ export function WalletActions({
   p2p,
   testModeNote,
   initial,
+  savedWalletAddress,
 }: {
   minDepositKobo: number;
   minWithdrawalKobo: number;
@@ -58,6 +59,7 @@ export function WalletActions({
   p2p: P2PStatus | null;
   testModeNote: ReactNode;
   initial?: Action | null;
+  savedWalletAddress?: string | null;
 }) {
   const [open, setOpen] = useState<Action | null>(initial ?? null);
   const close = () => setOpen(null);
@@ -107,7 +109,7 @@ export function WalletActions({
       )}
       {open === "withdraw" && (
         <Sheet title="Withdraw" onClose={close}>
-          <WithdrawForm minKobo={minWithdrawalKobo} balanceKobo={balanceKobo} account={account} />
+          <WithdrawForm minKobo={minWithdrawalKobo} balanceKobo={balanceKobo} account={account} savedWalletAddress={savedWalletAddress ?? null} />
         </Sheet>
       )}
       {open === "send" && (

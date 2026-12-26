@@ -47,7 +47,7 @@ export function AirdropWalletCard({
         }
         setMessage(
           r.ok
-            ? "Wallet created with your passkey. This address is now your payout address."
+            ? "Wallet created. This address is now your payout address."
             : "Wallet created on this phone. Saving needs the database update first.",
         );
       } catch (e) {
@@ -87,7 +87,7 @@ export function AirdropWalletCard({
       if (r.ok) {
         setPayout(passkey);
         setSource("passkey");
-        setMessage("Your passkey wallet is now your payout address.");
+        setMessage("Your wallet is now your payout address.");
       } else setMessage(r.error);
     });
   }
@@ -118,13 +118,13 @@ export function AirdropWalletCard({
   return (
     <div className="space-y-4">
       <ol className="list-decimal space-y-1 pl-5 text-sm text-muted">
-        <li>Create your wallet with your fingerprint, or paste an address you already own.</li>
+        <li>Create your wallet, or paste an address you already own.</li>
         <li>That address receives real USDC or HYPE when airdrop and leaderboard payouts are sent.</li>
         <li>Testnet balance is for practice. Mainnet payout address is where real value goes. Same address format, different networks.</li>
       </ol>
 
       <div className="rounded-2xl border border-line bg-bg p-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted">Passkey wallet</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted">Your wallet</p>
         {passkey ? (
           <>
             <p className="mt-1 break-all font-mono text-xs text-white">{passkey}</p>
@@ -141,7 +141,7 @@ export function AirdropWalletCard({
           </>
         ) : (
           <button type="button" onClick={createWallet} disabled={pending} className="mt-2 rounded-full bg-brand px-4 py-2 text-sm font-bold text-black disabled:opacity-50">
-            {pending ? "Creating..." : "Create wallet with passkey"}
+            {pending ? "Creating..." : "Create wallet"}
           </button>
         )}
       </div>
@@ -152,7 +152,7 @@ export function AirdropWalletCard({
           <>
             <p className="mt-1 break-all font-mono text-xs text-white">{payout}</p>
             <p className="mt-1 text-xs text-muted">
-              Source: {source === "external" ? "address you pasted" : "your passkey wallet"}. Real USDC or HYPE
+              Source: {source === "external" ? "address you pasted" : "your wallet"}. Real USDC or HYPE
               payouts go here on Elysium mainnet.
             </p>
             <button type="button" onClick={() => copy(payout, "Payout address")} className="mt-2 rounded-full border border-line px-3 py-1.5 text-xs font-bold text-white">
@@ -195,7 +195,7 @@ export function AirdropWalletCard({
           </p>
           {!exported ? (
             <button type="button" onClick={exportKey} disabled={pending} className="mt-3 rounded-full border border-amber-400/40 px-4 py-2 text-sm font-bold text-amber-200 disabled:opacity-50">
-              Confirm with passkey and show key
+              Confirm and show key
             </button>
           ) : (
             <div className="mt-3 space-y-2">

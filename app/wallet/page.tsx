@@ -31,7 +31,7 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
   const viewer = await requireViewer("/wallet");
   const sp = await props.searchParams;
   const supabase = await createClient();
-  const [settings, { data: account }, { data: ledger }, { data: withdrawals }, { data: p2p }, usdcStatus] = await Promise.all([
+  const [settings, { data: account }, { data: ledger }, { data: withdrawals }, { data: p2p }, usdcStatus, { data: walletProfile }] = await Promise.all([
     getSettings(),
     supabase
       .from("payout_accounts")
@@ -47,6 +47,7 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
       .order("created_at", { ascending: false }),
     supabase.rpc("my_p2p_status"),
     supabase.rpc("my_usdc_status"),
+    supabase.from("profiles").select("payout_address, elysium_address").eq("id", viewer.id).maybeSingle(),
   ]);
   const notice = typeof sp.deposit === "string" ? DEPOSIT_NOTICE[sp.deposit] : undefined;
   const initial = sp.action === "deposit" || sp.action === "withdraw" || sp.action === "send" ? sp.action : null;
@@ -99,6 +100,7 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
             account={account ?? null}
             p2p={(p2p as P2PStatus | null) ?? null}
             initial={initial}
+            savedWalletAddress={(walletProfile as { payout_address?: string | null; elysium_address?: string | null } | null)?.payout_address ?? (walletProfile as { elysium_address?: string | null } | null)?.elysium_address ?? (usdcStatus.data as { elysium_address?: string | null } | null)?.elysium_address ?? null}
             testModeNote={
               isTestMode ? (
                 <div className="flex gap-2 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-[11px] text-amber-100">
@@ -127,7 +129,7 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
           {pending.map((w) => (
             <li key={w.id} className="flex items-center justify-between rounded-2xl border border-amber-400/20 bg-amber-400/5 px-4 py-2.5 text-sm">
               <span className="inline-flex items-center gap-2 text-amber-100">
-                <Clock className="size-4 text-amber-300" /> Withdrawal {w.status === "pending" ? "in review" : "on its way"}
+                <Clock className="size-4 text-amber-300" /> Withdrawal to {w.destination_type === "wallet" ? "wallet" : "bank"} {w.status === "pending" ? "in review" : "on its way"}
               </span>
               <span className="font-bold tabular-nums text-white">{formatMoney(w.amount_kobo)}</span>
             </li>

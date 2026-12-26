@@ -82,7 +82,7 @@ export default async function SettingsPage() {
           )}
         </Section>
 
-        <Section id="airdrop" title="Wallet and airdrop address" subtitle="Where real USDC or HYPE payouts will be sent.">
+        <Section id="airdrop" title="Wallet" subtitle="Your payout address.">
           <AirdropWalletCard
             username={viewer.profile.username}
             savedPasskeyAddress={wallet?.elysium_address ?? null}

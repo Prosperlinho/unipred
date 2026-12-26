@@ -157,7 +157,7 @@ export function WithdrawalRow({ w, username }: { w: Withdrawal; username: string
         <span className="text-xs capitalize text-muted">{w.status}</span>
       </div>
       <p className="text-sm text-white/80">
-        @{username} → {w.account_name}, {w.bank_name} ••{w.account_number.slice(-4)}
+        @{username} → {w.destination_type === "wallet" ? <span className="break-all font-mono text-xs">wallet {w.wallet_address}</span> : `${w.account_name}, ${w.bank_name} ••${w.account_number?.slice(-4)}`}
       </p>
       <p className="text-xs text-muted">Requested {formatDate(w.created_at)}</p>
       {w.status === "pending" && (
@@ -170,7 +170,7 @@ export function WithdrawalRow({ w, username }: { w: Withdrawal; username: string
               onClick={() => run(() => approveWithdrawal(w.id), (m) => m)}
               className="flex items-center justify-center gap-1 rounded-xl bg-yes py-2 text-sm font-bold text-black disabled:opacity-50"
             >
-              {pending ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} Pay out
+              {pending ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} {w.destination_type === "wallet" ? "Mark paid" : "Pay out"}
             </button>
             <button
               type="button"

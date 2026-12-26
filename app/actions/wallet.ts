@@ -12,6 +12,7 @@ import { PaystackError, paystack } from "@/lib/paystack";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/types";
+import { validatePayoutAddress } from "@/lib/address";
 
 const MAX_DEPOSIT_KOBO = 50_000_000; // ₦500,000 per test deposit
 const DAILY_TEST_DEPOSITS = 2;
@@ -67,11 +68,25 @@ export async function startDeposit(amountKobo: number): Promise<ActionResult<str
 }
 
 /** Holds the amount from the wallet and queues a withdrawal for admin approval. */
-export async function requestWithdrawal(amountKobo: number): Promise<ActionResult<string>> {
+export async function requestWithdrawal(
+  amountKobo: number,
+  destination: { type: "bank" } | { type: "wallet"; address: string } = { type: "bank" },
+): Promise<ActionResult<string>> {
   if (!(await getViewer())) return { ok: false, error: "Please log in." };
   if (!Number.isInteger(amountKobo) || amountKobo <= 0) return { ok: false, error: "Enter an amount." };
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("request_withdrawal", { p_amount_kobo: amountKobo });
+  let data: unknown;
+  let error: { message: string } | null;
+  if (destination.type === "wallet") {
+    const checked = validatePayoutAddress(destination.address);
+    if (!checked.ok) return { ok: false, error: checked.error };
+    ({ data, error } = await supabase.rpc("request_wallet_withdrawal", {
+      p_amount_kobo: amountKobo,
+      p_address: checked.address,
+    }));
+  } else {
+    ({ data, error } = await supabase.rpc("request_withdrawal", { p_amount_kobo: amountKobo }));
+  }
   if (error) return { ok: false, error: friendlyError(error.message) };
   revalidatePath("/wallet");
   return { ok: true, value: data as string };
