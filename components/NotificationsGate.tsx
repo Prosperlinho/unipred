@@ -148,7 +148,7 @@ export function NotificationsGate() {
                 <span className="font-semibold">UniPred</span>
                 <span>now</span>
               </p>
-              <p className="text-sm font-bold">You won ₦4,500</p>
+              <p className="text-sm font-bold">You collected $3.22 testnet USDC</p>
               <p className="truncate text-xs text-[#4b5a52]">&ldquo;Will GST 101 hold by 1pm?&rdquo; resolved YES. Paid to your wallet.</p>
             </div>
           </div>

@@ -3,7 +3,7 @@ import { Container } from "@/components/Container";
 import { GuideDocs, type GuideInfo } from "@/components/Guide";
 import { SUPPORT_EMAIL } from "@/components/LegalPage";
 import { getSettings } from "@/lib/data";
-import { formatNaira } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 
 export const metadata: Metadata = {
   title: "Docs · UniPred",
@@ -16,9 +16,9 @@ export default async function DocsPage() {
     feePct: settings.pool_fee_bps / 100,
     exitFeePct: settings.exit_fee_bps / 100,
     referralPct: settings.referral_share_bps / 100,
-    minBet: formatNaira(settings.min_trade_kobo),
-    minDeposit: formatNaira(settings.min_deposit_kobo),
-    minWithdrawal: formatNaira(settings.min_withdrawal_kobo),
+    minBet: formatMoney(settings.min_trade_kobo),
+    minDeposit: formatMoney(settings.min_deposit_kobo),
+    minWithdrawal: formatMoney(settings.min_withdrawal_kobo),
     supportEmail: SUPPORT_EMAIL,
   };
   return (

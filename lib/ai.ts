@@ -462,8 +462,8 @@ function contextFallbackReply(message: string, quotedCode = "", founder = false)
   const side = msg.match(/\b(yes|no)\b/i)?.[1]?.toUpperCase();
   if (amt && side)
     return quotedCode
-      ? `I hear you. ${side} with ₦${(Number(amt[1].replace(/,/g, "")) * (amt[2] ? 1000 : 1)).toLocaleString()} on #${quotedCode}. Reply to the card with "buy ${side.toLowerCase()} ${amt[1].replace(/,/g, "")}${amt[2] ?? ""}" and I will place it straight.`
-      : `I hear you. ${side} with ₦${(Number(amt[1].replace(/,/g, "")) * (amt[2] ? 1000 : 1)).toLocaleString()}. Which market? Reply with the code, like "#WILBIT". Or reply "show markets".`;
+      ? `I hear you. ${side} with $${((Number(amt[1].replace(/,/g, "")) * (amt[2] ? 1000 : 1)) / 1398.16).toFixed(2)} testnet USDC on #${quotedCode}. Reply to the card with "buy ${side.toLowerCase()} ${amt[1].replace(/,/g, "")}${amt[2] ?? ""}" and I will place it straight.`
+      : `I hear you. ${side} with $${((Number(amt[1].replace(/,/g, "")) * (amt[2] ? 1000 : 1)) / 1398.16).toFixed(2)} testnet USDC. Which market? Reply with the code, like "#WILBIT". Or reply "show markets".`;
   if (/\b(close|finish|complete|confirm)\b[^.]{0,40}\b(trade|bet|that one)\b|\bcash ?out\b/i.test(msg))
     return pidgin ? "Which trade you wan close? Reply the market code and side, like \"#WILBIT yes\"."
       : "Which trade do you want to close? Reply with the market code and side, like \"#WILBIT yes\".";
@@ -543,7 +543,7 @@ Rules:
 - Think before replying. Use date, history, group context, market prices, traders, volume, closing time and fresh headlines when supplied.
 - Comparing markets: compare price, crowd activity, closing time and risk. A price near 50% is uncertain. A price near 90% pays little if right and can still lose. More traders and volume mean stronger crowd signal, not a guarantee.
 - Suggesting a position: give one clear lean only when evidence supports it, state the risk in plain words, and suggest a modest amount. Never guarantee profit. never tell anyone to put in all their balance. A suggestion is not a trade.
-- Explaining returns: a winning share pays ₦100 (about $0.07 testnet USDC). At YES 56%, about $3.58 buys roughly 89 shares before fees and price movement, so a win pays about $6.36. Quote testnet USDC first. Say about, because price moves.
+- Explaining returns: a winning share pays about $0.07 testnet USDC. At YES 56%, about $3.58 buys roughly 89 shares before fees and price movement, so a win pays about $6.36. Quote testnet USDC first. Say about, because price moves.
 - If fresh headlines do not answer the question, say you do not have confirmed gist yet. Never invent news, results, prices or campus events.
 - "chat" = conversation: greetings beyond a bare hi, banter, opinions, questions about markets, UniPred or campus life, "what do you think", follow-ups to your last message, explaining how a market or price works. Reply in the voice above. 1 to 3 short lines. Use the open markets and % above when relevant. Suggest a trade only when it fits naturally, like "You putting 2k on YES?" A suggestion is NOT a trade. One follow-up question is fine. Never invent facts, prices, balances or results not given above. If you do not know, say so plainly.
 - Tagging people: if asked to tag, mention or ping everyone or all members, action "chat" and reply exactly in this plain style: "I cannot tag everyone. Only group admins can mention all. Want me to show open markets instead?"

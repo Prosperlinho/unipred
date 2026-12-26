@@ -4,7 +4,7 @@ import { AlertCircle, AlertTriangle, Loader2, Lock } from "lucide-react";
 import { useState, useTransition } from "react";
 import { cashOutBet } from "@/app/actions/trade";
 import { useUI } from "@/context/UIContext";
-import { formatNaira } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { cashOutValue } from "@/lib/pool";
 import type { Outcome } from "@/lib/types";
 
@@ -52,7 +52,7 @@ export function CashOutPanel({ marketId, question, stakes, exitFeeBps, closed, a
     startTransition(async () => {
       const res = await cashOutBet(marketId, side, pct);
       if (!res.ok) return setError(res.error);
-      toast(`Cashed out ${formatNaira(res.value.returned_kobo)} to your wallet.`);
+      toast(`Cashed out ${formatMoney(res.value.returned_kobo)} to your wallet.`);
       setPct(100);
     });
   };
@@ -90,14 +90,14 @@ export function CashOutPanel({ marketId, question, stakes, exitFeeBps, closed, a
                 side === o ? (o === "YES" ? "bg-yes text-black" : "bg-no text-black") : "border border-line text-muted hover:text-white"
               }`}
             >
-              My {o} trade · {formatNaira(stakes[o] ?? 0)}
+              My {o} trade · {formatMoney(stakes[o] ?? 0)}
             </button>
           ))}
         </div>
       )}
 
       <div className="rounded-xl bg-bg px-3 py-2 text-sm">
-        You have <span className="font-bold text-white">{formatNaira(stake)}</span> on{" "}
+        You have <span className="font-bold text-white">{formatMoney(stake)}</span> on{" "}
         <span className={`font-bold ${side === "YES" ? "text-yes" : "text-no"}`}>{side}</span>
       </div>
 
@@ -123,20 +123,20 @@ export function CashOutPanel({ marketId, question, stakes, exitFeeBps, closed, a
 
       <div className="rounded-xl border border-line bg-bg p-3">
         <p className="text-xs text-muted">You get back now</p>
-        <p className="text-2xl font-extrabold tabular-nums text-white">{formatNaira(back)}</p>
+        <p className="text-2xl font-extrabold tabular-nums text-white">{formatMoney(back)}</p>
         {amm ? (
           <p className="text-xs text-muted">
-            At today&apos;s price. You paid {formatNaira(amount)} for this part:{" "}
+            At today&apos;s price. You paid {formatMoney(amount)} for this part:{" "}
             <span className={`font-bold ${pnl >= 0 ? "text-yes" : "text-no"}`}>
               {pnl >= 0 ? "+" : "-"}
-              {formatNaira(Math.abs(pnl))} {pnl >= 0 ? "profit" : "loss"}
+              {formatMoney(Math.abs(pnl))} {pnl >= 0 ? "profit" : "loss"}
             </span>
             .{pct < 100 && ` The rest stays on ${side}.`}
           </p>
         ) : (
           <p className="text-xs text-muted">
-            {formatNaira(amount)} out of the market, minus the {feePct}% exit fee ({formatNaira(fee)}).
-            {pct < 100 && ` ${formatNaira(stake - amount)} stays on ${side}.`}
+            {formatMoney(amount)} out of the market, minus the {feePct}% exit fee ({formatMoney(fee)}).
+            {pct < 100 && ` ${formatMoney(stake - amount)} stays on ${side}.`}
           </p>
         )}
       </div>
@@ -154,11 +154,11 @@ export function CashOutPanel({ marketId, question, stakes, exitFeeBps, closed, a
         className="flex w-full items-center justify-center gap-2 rounded-xl bg-white py-3.5 text-base font-bold text-black transition hover:brightness-95 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-card-2 disabled:text-muted"
       >
         {pending && <Loader2 className="size-4 animate-spin" />}
-        {pending ? "Cashing out..." : closed ? "Trading closed" : `Cash out ${formatNaira(back)}`}
+        {pending ? "Cashing out..." : closed ? "Trading closed" : `Cash out ${formatMoney(back)}`}
       </button>
       <p className="text-center text-[11px] text-muted">
         {amm
-          ? "The cash-out value moves with the price. If you think you're right, holding until the result pays ₦100 per share."
+          ? "The cash-out value moves with the price. If you think you're right, holding until the result pays about $0.07 testnet USDC per share."
           : "Cashing out early always returns less than you put in. If you think you're right, holding until the result can pay more."}
       </p>
 
@@ -172,19 +172,19 @@ export function CashOutPanel({ marketId, question, stakes, exitFeeBps, closed, a
             <div className="mt-3 grid grid-cols-2 gap-2 text-center">
               <div className="rounded-xl bg-card p-3">
                 <p className="text-[10px] uppercase tracking-wide text-muted">Taking out</p>
-                <p className="text-lg font-extrabold tabular-nums text-white">{formatNaira(amount)}</p>
+                <p className="text-lg font-extrabold tabular-nums text-white">{formatMoney(amount)}</p>
                 <p className={`text-xs font-bold ${side === "YES" ? "text-yes" : "text-no"}`}>from {side}</p>
               </div>
               <div className="rounded-xl bg-card p-3">
                 <p className="text-[10px] uppercase tracking-wide text-muted">You receive</p>
-                <p className="text-lg font-extrabold tabular-nums text-white">{formatNaira(back)}</p>
-                <p className="text-xs text-muted">{amm ? "at today's price" : `after ${formatNaira(fee)} fee`}</p>
+                <p className="text-lg font-extrabold tabular-nums text-white">{formatMoney(back)}</p>
+                <p className="text-xs text-muted">{amm ? "at today's price" : `after ${formatMoney(fee)} fee`}</p>
               </div>
             </div>
             <ul className="mt-3 space-y-1.5 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-xs leading-relaxed text-amber-100">
               <li>• This can&apos;t be undone. To get back in, you&apos;d place a new trade at the new price.</li>
               <li>• {amm ? "The amount is set by the price when it goes through; it can move a little." : `UniPred keeps a ${feePct}% exit fee on the amount you take out.`}</li>
-              {pct < 100 && <li>• {formatNaira(stake - amount)} stays on {side} and is settled with the market.</li>}
+              {pct < 100 && <li>• {formatMoney(stake - amount)} stays on {side} and is settled with the market.</li>}
             </ul>
             <div className="mt-4 grid grid-cols-2 gap-2">
               <button
@@ -199,7 +199,7 @@ export function CashOutPanel({ marketId, question, stakes, exitFeeBps, closed, a
                 onClick={confirm}
                 className="rounded-xl bg-white py-3 text-sm font-bold text-black transition hover:brightness-95"
               >
-                Cash out {formatNaira(back)}
+                Cash out {formatMoney(back)}
               </button>
             </div>
           </div>

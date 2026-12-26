@@ -22,11 +22,11 @@ export async function startDeposit(amountKobo: number): Promise<ActionResult<str
   if (!viewer) return { ok: false, error: "Please log in to fund your wallet." };
   const settings = await getSettings();
   if (!Number.isInteger(amountKobo) || amountKobo < settings.min_deposit_kobo) {
-    return { ok: false, error: `Minimum deposit is ₦${(settings.min_deposit_kobo / 100).toLocaleString()}.` };
+    return { ok: false, error: `Minimum deposit is $${(settings.min_deposit_kobo / 100 / 1398.16).toFixed(2)} testnet USDC.` };
   }
   // Test funds: members get 2 test deposits a day (Lagos time), up to ₦500,000 each. Admins have no limit.
   const limited = isTestMode && !viewer.profile.is_admin;
-  if (limited && amountKobo > MAX_DEPOSIT_KOBO) return { ok: false, error: "Maximum test deposit is ₦500,000 at a time." };
+  if (limited && amountKobo > MAX_DEPOSIT_KOBO) return { ok: false, error: "Maximum test deposit is $357.61 testnet USDC at a time." };
 
   const reference = `dep_${randomUUID().replace(/-/g, "")}`;
   try {

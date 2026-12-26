@@ -4,7 +4,7 @@ import { revalidatePath, updateTag } from "next/cache";
 import { after } from "next/server";
 import { dispatchNotifications } from "@/lib/notify";
 import { getViewer } from "@/lib/auth";
-import { formatNaira } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { friendlyError } from "@/lib/data";
 import { paystack } from "@/lib/paystack";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -52,7 +52,7 @@ export async function resolveMarket(id: string, outcome: Outcome): Promise<Actio
   const r = data as { winners: number; paid_kobo: number; fee_kobo?: number; referral_kobo?: number };
   return {
     ok: true,
-    value: `Resolved ${outcome}. Paid ${formatNaira(r.paid_kobo)} to ${r.winners} winner(s). UniPred fee: ${formatNaira(r.fee_kobo ?? 0)}. Invite bonuses: ${formatNaira(r.referral_kobo ?? 0)}.`,
+    value: `Resolved ${outcome}. Paid ${formatMoney(r.paid_kobo)} to ${r.winners} winner(s). UniPred fee: ${formatMoney(r.fee_kobo ?? 0)}. Invite bonuses: ${formatMoney(r.referral_kobo ?? 0)}.`,
   };
 }
 
@@ -65,7 +65,7 @@ export async function cancelMarket(id: string, note: string): Promise<ActionResu
   refreshAll();
   after(() => dispatchNotifications().catch(() => undefined));
   const r = data as { refunded_kobo: number };
-  return { ok: true, value: `Market cancelled. Refunded ${formatNaira(r.refunded_kobo)}.` };
+  return { ok: true, value: `Market cancelled. Refunded ${formatMoney(r.refunded_kobo)}.` };
 }
 
 /** Sends the money with a Paystack transfer. Final status arrives via the webhook. */
@@ -300,7 +300,7 @@ export async function payWeeklyPrizes(weekStart: string): Promise<ActionResult<s
   const r = data as { winners: number; paid_kobo: number; unused_kobo: number };
   return {
     ok: true,
-    value: `Paid ${formatNaira(r.paid_kobo)} to ${r.winners} winner(s).${r.unused_kobo > 0 ? ` ${formatNaira(r.unused_kobo)} unused (fewer than 5 qualified).` : ""}`,
+    value: `Paid ${formatMoney(r.paid_kobo)} to ${r.winners} winner(s).${r.unused_kobo > 0 ? ` ${formatMoney(r.unused_kobo)} unused (fewer than 5 qualified).` : ""}`,
   };
 }
 

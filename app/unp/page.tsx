@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Container } from "@/components/Container";
 import { requireViewer } from "@/lib/auth";
-import { formatDate, formatNaira } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { formatShare, formatUnp, type MyUnp } from "@/lib/unp";
 
@@ -95,7 +95,7 @@ export default async function UnpPage() {
         <section className="mt-4 divide-y divide-line rounded-3xl border border-line bg-card px-5 py-2">
           <Row
             label="Trading profit"
-            detail={`${formatNaira(me.profit_kobo)} realised profit. 1 UNP per $1 profit.`}
+            detail={`${formatMoney(me.profit_kobo)} realised profit. 1 UNP per $1 profit.`}
             value={formatUnp(me.profit_unp)}
           />
           <Row
@@ -105,7 +105,7 @@ export default async function UnpPage() {
           />
           <Row
             label="Earned balance"
-            detail={`${formatNaira(me.earned_balance_kobo)} above free funds, capped. Small part on purpose.`}
+            detail={`${formatMoney(me.earned_balance_kobo)} above free funds, capped. Small part on purpose.`}
             value={formatUnp(me.balance_unp)}
           />
         </section>

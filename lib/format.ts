@@ -1,4 +1,11 @@
-/** ₦ amount from kobo. Whole-naira amounts drop the decimals. */
+export const NGN_PER_USD = 1398.16;
+export const koboToUsd = (kobo:number)=>kobo/100/NGN_PER_USD;
+export const usdToKobo = (usd:number)=>Math.round(usd*NGN_PER_USD*100);
+/** Testnet USDC display from internal kobo. */
+export function formatMoney(kobo:number):string{const v=koboToUsd(kobo);return `${v<0?"-$":"$"}${Math.abs(v).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}`;}
+export function formatSignedMoney(kobo:number):string{if(Math.abs(kobo)<1)return formatMoney(0);return `${kobo>0?"+":"-"}${formatMoney(Math.abs(kobo))}`;}
+export function compactMoney(kobo:number):string{const v=koboToUsd(kobo);const a=Math.abs(v);if(a>=1000)return `$${(v/1000).toFixed(1)}k`;return `$${v.toFixed(a<10?2:0)}`;}
+/** ₦ amount from kobo, secondary/internal only. */
 export function formatNaira(kobo: number): string {
   const naira = Math.round(kobo) / 100;
   const whole = Number.isInteger(naira);

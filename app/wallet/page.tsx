@@ -6,7 +6,7 @@ import { FormMessage } from "@/components/forms";
 import { requireViewer } from "@/lib/auth";
 import { getSettings } from "@/lib/data";
 import { isTestMode } from "@/lib/env";
-import { formatNaira, formatSignedNaira } from "@/lib/format";
+import { formatMoney, formatNaira, formatSignedMoney } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { getRequestTime } from "@/lib/time";
 import type { LedgerEntry, PayoutAccount, Withdrawal } from "@/lib/types";
@@ -81,12 +81,12 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
               }`}
             >
               {change24h > 0 ? <TrendingUp className="size-3" /> : <TrendingDown className="size-3" />}
-              {formatSignedNaira(change24h)} 24h
+              {formatSignedMoney(change24h)} 24h
             </span>
           )}
           {held > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 font-semibold text-amber-300">
-              <Clock className="size-3" /> {formatNaira(held)} withdrawing
+              <Clock className="size-3" /> {formatMoney(held)} withdrawing
             </span>
           )}
         </div>
@@ -110,7 +110,7 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
                     {!viewer.profile.is_admin && (
                       <>
                         {" "}
-                        <b>Test funds:</b> up to 2 test deposits a day, ₦500,000 each.
+                        <b>Test funds:</b> up to 2 test deposits a day, $357.61 testnet USDC each.
                       </>
                     )}
                   </p>
@@ -129,7 +129,7 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
               <span className="inline-flex items-center gap-2 text-amber-100">
                 <Clock className="size-4 text-amber-300" /> Withdrawal {w.status === "pending" ? "in review" : "on its way"}
               </span>
-              <span className="font-bold tabular-nums text-white">{formatNaira(w.amount_kobo)}</span>
+              <span className="font-bold tabular-nums text-white">{formatMoney(w.amount_kobo)}</span>
             </li>
           ))}
         </ul>

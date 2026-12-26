@@ -8,7 +8,7 @@ import { getRequestTime } from "@/lib/time";
 import { requireViewer } from "@/lib/auth";
 import { marketProbYes, payoutIfWins, positionValue, settledResult } from "@/lib/pool";
 import { getSchools, getSettings } from "@/lib/data";
-import { compactNaira, formatNaira, formatPct, timeLeft } from "@/lib/format";
+import { compactMoney, formatMoney, formatPct, timeLeft } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import type { Market, Position } from "@/lib/types";
 
@@ -74,7 +74,7 @@ export default async function PortfolioPage(props: PageProps<"/portfolio">) {
 
   return (
     <Container>
-      <h1 className="mb-4 text-xl font-extrabold tracking-tight text-white sm:text-2xl">Your Portfolio</h1>
+      <p className="mb-1 text-xs text-muted">Amounts in testnet USDC</p><h1 className="mb-4 text-xl font-extrabold tracking-tight text-white sm:text-2xl">Your Portfolio</h1>
       {sp.proposed === "1" && (
         <div className="mb-4">
           <FormMessage message="Proposal received! It needs a quick admin review before it goes live. You'll see its status below." />
@@ -83,10 +83,10 @@ export default async function PortfolioPage(props: PageProps<"/portfolio">) {
 
       <div className="space-y-6">
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Summary label="Wallet" value={formatNaira(viewer.balanceKobo)} />
-          <Summary label="In open trades" value={formatNaira(stakedOpen)} />
-          <Summary label="Could win (est.)" value={formatNaira(couldWin)} tone={couldWin > 0 ? "yes" : undefined} />
-          <Summary label="Wallet + trades" value={formatNaira(viewer.balanceKobo + stakedOpen)} />
+          <Summary label="Wallet" value={formatMoney(viewer.balanceKobo)} />
+          <Summary label="In open trades" value={formatMoney(stakedOpen)} />
+          <Summary label="Could collect (est.)" value={formatMoney(couldWin)} tone={couldWin > 0 ? "yes" : undefined} />
+          <Summary label="Wallet + trades" value={formatMoney(viewer.balanceKobo + stakedOpen)} />
         </section>
 
         <section className="space-y-3">
@@ -123,20 +123,20 @@ export default async function PortfolioPage(props: PageProps<"/portfolio">) {
                     </div>
                     <p className="mt-2 text-sm font-semibold leading-snug text-white">{r.market.question}</p>
                     <p className="mt-2 text-xs text-muted">
-                      You traded <span className="font-semibold text-white">{formatNaira(r.cost_kobo)}</span> on{" "}
+                      You traded <span className="font-semibold text-white">{formatMoney(r.cost_kobo)}</span> on{" "}
                       <span className={`font-bold ${r.outcome === "YES" ? "text-yes" : "text-no"}`}>{r.outcome}</span>
                     </p>
                     <div className="mt-2 grid grid-cols-3 gap-2 text-center [&_p]:truncate">
                       <div className="rounded-lg bg-bg p-2">
-                        <p className="text-[10px] uppercase tracking-wide text-muted">Staked</p>
-                        <p className="text-sm font-bold tabular-nums text-white">{compactNaira(Number(r.cost_kobo))}</p>
+                        <p className="text-[10px] uppercase tracking-wide text-muted">Traded</p>
+                        <p className="text-sm font-bold tabular-nums text-white">{compactMoney(Number(r.cost_kobo))}</p>
                       </div>
                       {r.live ? (
                         <div className="rounded-lg bg-bg p-2">
                           <p className="text-[10px] uppercase tracking-wide text-muted">Value now</p>
-                          <p className="text-sm font-bold tabular-nums text-white">{compactNaira(r.live.valueKobo)}</p>
+                          <p className="text-sm font-bold tabular-nums text-white">{compactMoney(r.live.valueKobo)}</p>
                           <p className={`text-[10px] font-semibold tabular-nums ${r.live.pnlKobo >= 0 ? "text-yes" : "text-no"}`}>
-                            {r.live.pnlKobo >= 0 ? "+" : "-"}{compactNaira(Math.abs(r.live.pnlKobo))}
+                            {r.live.pnlKobo >= 0 ? "+" : "-"}{compactMoney(Math.abs(r.live.pnlKobo))}
                           </p>
                         </div>
                       ) : (
@@ -147,7 +147,7 @@ export default async function PortfolioPage(props: PageProps<"/portfolio">) {
                       )}
                       <div className="rounded-lg bg-bg p-2">
                         <p className="text-[10px] uppercase tracking-wide text-muted">If {r.outcome} wins</p>
-                        <p className={`text-sm font-bold tabular-nums ${r.outcome === "YES" ? "text-yes" : "text-no"}`}>~{compactNaira(r.pays)}</p>
+                        <p className={`text-sm font-bold tabular-nums ${r.outcome === "YES" ? "text-yes" : "text-no"}`}>~{compactMoney(r.pays)}</p>
                       </div>
                     </div>
                   </Link>
@@ -174,7 +174,7 @@ export default async function PortfolioPage(props: PageProps<"/portfolio">) {
                     <span className="min-w-0">
                       <span className="block truncate text-white">{r.market.question}</span>
                       <span className="text-xs text-muted">
-                        {formatNaira(r.cost_kobo)} on {r.outcome} ·{" "}
+                        {formatMoney(r.cost_kobo)} on {r.outcome} ·{" "}
                         {cancelled
                           ? "cancelled, amount refunded"
                           : refunded
@@ -191,8 +191,8 @@ export default async function PortfolioPage(props: PageProps<"/portfolio">) {
                       {cancelled || refunded
                         ? "Refunded"
                         : won
-                          ? `Won ${formatNaira(r.result?.amountKobo ?? 0)}`
-                          : `Lost ${formatNaira(Number(r.cost_kobo))}`}
+                          ? `Won ${formatMoney(r.result?.amountKobo ?? 0)}`
+                          : `Lost ${formatMoney(Number(r.cost_kobo))}`}
                     </span>
                   </Link>
                 );

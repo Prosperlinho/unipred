@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { NextRequest } from "next/server";
 import { getViewer } from "@/lib/auth";
 import { getSettings } from "@/lib/data";
-import { formatNaira, formatSignedNaira } from "@/lib/format";
+import { formatMoney, formatSignedMoney } from "@/lib/format";
 import { buildTradeCandles } from "@/lib/candles";
 import { marketProbYes, summarizeBets } from "@/lib/pool";
 import { renderResultCard, type ResultCardInput } from "@/lib/resultCard";
@@ -62,7 +62,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/card/[market
     );
   }
   const hedged = summary.perSide.length > 1;
-  const sideBreakdown = summary.perSide.map((p) => `${formatNaira(p.stakeKobo)} on ${p.outcome}`).join(" + ");
+  const sideBreakdown = summary.perSide.map((p) => `${formatMoney(p.stakeKobo)} on ${p.outcome}`).join(" + ");
 
   // Candles from the real trading history: YES share of the market after every trade.
   const yesShare = marketProbYes(market);
@@ -79,7 +79,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/card/[market
     school: school?.short_name ?? "",
     username: viewer.profile.username,
     side: summary.sidesLabel,
-    stake: formatNaira(summary.totalStakeKobo),
+    stake: formatMoney(summary.totalStakeKobo),
     yesShare,
     candles,
   };
@@ -90,7 +90,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/card/[market
       ...common,
       kind: "backing",
       headline: `I'm on ${summary.main}`,
-      amount: `~${formatNaira(summary.returnedKobo)}`,
+      amount: `~${formatMoney(summary.returnedKobo)}`,
       detail: hedged ? `Hedged: ${sideBreakdown}` : `What I'd get if ${summary.main} wins and trading closed now`,
       status: "Still live",
     };
@@ -99,13 +99,13 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/card/[market
       ...common,
       kind: "won",
       headline: summary.netKobo === 0 ? "I called it" : "I won",
-      amount: formatNaira(summary.returnedKobo),
+      amount: formatMoney(summary.returnedKobo),
       detail:
         summary.netKobo === 0
           ? "Called it right · amount back (nobody took the other side)"
           : onlySide
-            ? `${formatSignedNaira(summary.netKobo)} profit on my ${onlySide} trade`
-            : `${formatSignedNaira(summary.netKobo)} profit · called it right`,
+            ? `${formatSignedMoney(summary.netKobo)} profit on my ${onlySide} trade`
+            : `${formatSignedMoney(summary.netKobo)} profit · called it right`,
       status: `Result: ${market.resolution}`,
     };
   } else {
@@ -113,15 +113,15 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/card/[market
       ...common,
       kind: "lost",
       headline: "I took an L",
-      amount: formatNaira(-summary.netKobo),
+      amount: formatMoney(-summary.netKobo),
       detail:
         summary.returnedKobo > 0
-          ? `Got back ${formatNaira(summary.returnedKobo)} when ${market.resolution} won`
+          ? `Got back ${formatMoney(summary.returnedKobo)} when ${market.resolution} won`
           : `Backed ${summary.main}, it went ${market.resolution}. Next one is mine.`,
       status: `Result: ${market.resolution}`,
     };
   }
 
-  const pnl = summary.kind === "open" ? `~${formatSignedNaira(summary.netKobo)}` : formatSignedNaira(summary.netKobo);
+  const pnl = summary.kind === "open" ? `~${formatSignedMoney(summary.netKobo)}` : formatSignedMoney(summary.netKobo);
   return renderResultCard({ ...card, pnl }, await fontsPromise, { "Cache-Control": "private, no-store" });
 }

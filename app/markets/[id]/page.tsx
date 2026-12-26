@@ -17,7 +17,7 @@ import { getViewer } from "@/lib/auth";
 import { marketProbYes, payoutIfWins, positionValue, settledResult, summarizeBets, type Settled } from "@/lib/pool";
 import { getSchools, getSettings } from "@/lib/data";
 import { isSupabaseConfigured } from "@/lib/env";
-import { compactNaira, formatDate, formatNaira, formatPct, timeLeft, formatSignedNaira } from "@/lib/format";
+import { compactMoney, formatDate, formatMoney, formatPct, timeLeft, formatSignedMoney } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import type { CommentView, Market, Outcome, Position, PricePoint } from "@/lib/types";
 
@@ -35,7 +35,7 @@ export async function generateMetadata(props: PageProps<"/markets/[id]">): Promi
   const market = await loadMarket(id);
   if (!market) return { title: "Market · UniPred" };
   const pct = formatPct(marketProbYes(market));
-  const description = `${pct} of the market is on YES. Make your call and get paid in naira if you're right.`;
+  const description = `${pct} of the market is on YES. Make your call and collect testnet USDC if you're right.`;
   return {
     title: `${market.question} · UniPred`,
     description,
@@ -247,14 +247,14 @@ export default async function MarketPage(props: PageProps<"/markets/[id]">) {
         caption:
           sum.netKobo === 0
             ? `I called ${side ? `${side} on ` : ""}"${market.question}" right on UniPred 🎯`
-            : `I just won ${formatNaira(sum.returnedKobo)} on UniPred calling ${side ? `${side} on ` : ""}"${market.question}" right 🎯`,
+            : `I just won ${formatMoney(sum.returnedKobo)} on UniPred calling ${side ? `${side} on ` : ""}"${market.question}" right 🎯`,
       };
     }
     if (sum?.kind === "lost") {
       return {
         kind: "lost",
         side,
-        caption: `Took an L of ${formatNaira(-sum.netKobo)} on ${side ? `my ${side} trade on ` : ""}"${market.question}" Next one is mine. Join me on UniPred:`,
+        caption: `Took an L of ${formatMoney(-sum.netKobo)} on ${side ? `my ${side} trade on ` : ""}"${market.question}" Next one is mine. Join me on UniPred:`,
       };
     }
     return null;
@@ -346,7 +346,7 @@ export default async function MarketPage(props: PageProps<"/markets/[id]">) {
               label="Closes"
               value={market.status === "open" ? timeLeft(closesAt, now) : formatDate(market.closes_at)}
             />
-            <Stat icon={TrendingUp} label="Volume" value={compactNaira(market.volume_kobo)} />
+            <Stat icon={TrendingUp} label="Volume" value={compactMoney(market.volume_kobo)} />
             <Stat icon={Users} label="Traders" value={String(market.traders)} />
           </div>
 
@@ -363,7 +363,7 @@ export default async function MarketPage(props: PageProps<"/markets/[id]">) {
               {positionRows.map((r) => (
                 <div key={r.outcome} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
                   <span>
-                    <span className="tabular-nums text-white">{formatNaira(r.staked)}</span> on{" "}
+                    <span className="tabular-nums text-white">{formatMoney(r.staked)}</span> on{" "}
                     <span className={r.outcome === "YES" ? "font-bold text-yes" : "font-bold text-no"}>{r.outcome}</span>
                   </span>
                   <span className="text-xs tabular-nums text-muted">
@@ -371,18 +371,18 @@ export default async function MarketPage(props: PageProps<"/markets/[id]">) {
                       const v = positionValue(market, r.outcome, Number(holdings[r.outcome]?.shares ?? 0), r.staked);
                       return (
                         <>
-                          {v.shares.toFixed(1)} shares @ ₦{(v.avgPriceKobo / 100).toFixed(2)} · now{" "}
-                          <span className="font-semibold text-white">{formatNaira(v.valueKobo)}</span>{" "}
-                          <span className={`font-semibold ${v.pnlKobo >= 0 ? "text-yes" : "text-no"}`}>({formatSignedNaira(v.pnlKobo)})</span>
+                          {v.shares.toFixed(1)} shares @ ${(v.avgPriceKobo / 100 / 1398.16).toFixed(3)} · now{" "}
+                          <span className="font-semibold text-white">{formatMoney(v.valueKobo)}</span>{" "}
+                          <span className={`font-semibold ${v.pnlKobo >= 0 ? "text-yes" : "text-no"}`}>({formatSignedMoney(v.pnlKobo)})</span>
                         </>
                       );
                     })()}
                     {market.status === "open" && market.engine !== "amm" && (
                       <>
-                        Pays about <span className="font-semibold text-white">{formatNaira(r.pays)}</span> if {r.outcome} wins
+                        Pays about <span className="font-semibold text-white">{formatMoney(r.pays)}</span> if {r.outcome} wins
                       </>
                     )}
-                    {r.settled?.kind === "won" && <span className="font-semibold text-yes">Won {formatNaira(r.settled.amountKobo)}</span>}
+                    {r.settled?.kind === "won" && <span className="font-semibold text-yes">Won {formatMoney(r.settled.amountKobo)}</span>}
                     {r.settled?.kind === "lost" && <span className="font-semibold text-no">Lost</span>}
                     {r.settled?.kind === "refunded" && <span>Refunded</span>}
                   </span>
@@ -398,7 +398,7 @@ export default async function MarketPage(props: PageProps<"/markets/[id]">) {
                   >
                     {summary.kind === "refunded"
                       ? "Refunded"
-                      : `${summary.kind === "won" ? "Up" : "Down"} ${formatNaira(Math.abs(summary.netKobo))} (got back ${formatNaira(summary.returnedKobo)})`}
+                      : `${summary.kind === "won" ? "Up" : "Down"} ${formatMoney(Math.abs(summary.netKobo))} (got back ${formatMoney(summary.returnedKobo)})`}
                   </span>
                 </div>
               )}

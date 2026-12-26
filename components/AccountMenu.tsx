@@ -19,7 +19,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { signOut } from "@/app/actions/auth";
-import { formatNaira, initials } from "@/lib/format";
+import { formatMoney, initials } from "@/lib/format";
 
 interface Props {
   username: string;
@@ -120,7 +120,7 @@ export function AccountMenu({ username, balanceKobo, unread, isAdmin, canPropose
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-bold text-white">@{username}</p>
               <p className="text-xs text-muted">
-                Balance <span className="font-semibold tabular-nums text-white">{formatNaira(balanceKobo)}</span>
+                Balance · testnet USDC <span className="font-semibold tabular-nums text-white">{formatMoney(balanceKobo)}</span>
               </p>
             </div>
             <Link href="/wallet" role="menuitem" className="shrink-0 rounded-lg bg-brand px-2.5 py-1.5 text-xs font-bold text-black hover:brightness-110">

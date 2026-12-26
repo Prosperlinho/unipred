@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { claimStreak, claimTask } from "@/app/actions/rewards";
 import { useUI } from "@/context/UIContext";
-import { formatNaira } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 
 export interface RewardTask {
   id: string;
@@ -63,7 +63,7 @@ export function StreakCard({ status }: { status: RewardStatus }) {
         <div className="text-right">
           <p className="text-xs text-muted">{status.claimed_today ? "Tomorrow" : "Today's reward"}</p>
           <p className="text-lg font-extrabold tabular-nums text-amber-300">
-            {formatNaira(status.claimed_today ? status.rewards_kobo[rung % ladder] ?? 0 : status.next_reward_kobo)}
+            {formatMoney(status.claimed_today ? status.rewards_kobo[rung % ladder] ?? 0 : status.next_reward_kobo)}
           </p>
         </div>
       </div>
@@ -83,7 +83,7 @@ export function StreakCard({ status }: { status: RewardStatus }) {
               <span className="text-[10px] font-semibold text-muted">Day {day}</span>
               {done ? <Check className="my-0.5 size-4 text-amber-300" /> : <Flame className={`my-0.5 size-4 ${current ? "text-amber-300" : "text-white/25"}`} />}
               <span className={`text-[10px] font-bold tabular-nums sm:text-xs ${done || current ? "text-white" : "text-muted"}`}>
-                ₦{Math.round(k / 100).toLocaleString("en-NG")}
+                {formatMoney(k)}
               </span>
             </li>
           );
@@ -102,7 +102,7 @@ export function StreakCard({ status }: { status: RewardStatus }) {
             disabled={pending}
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-300 py-3 font-extrabold text-black transition hover:brightness-110 disabled:opacity-60"
           >
-            {pending && <Loader2 className="size-4 animate-spin" />} Claim Day {status.next_day} · {formatNaira(status.next_reward_kobo)}
+            {pending && <Loader2 className="size-4 animate-spin" />} Claim Day {status.next_day} · {formatMoney(status.next_reward_kobo)}
           </button>
         ) : (
           <div className="space-y-2">
@@ -193,7 +193,7 @@ export function TaskList({ tasks }: { tasks: RewardTask[] }) {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-bold text-white">{t.title}</p>
                   {t.description && <p className="line-clamp-1 text-xs text-muted">{t.description}</p>}
-                  <p className="mt-0.5 text-xs font-bold text-amber-300">+{formatNaira(t.reward_kobo)}</p>
+                  <p className="mt-0.5 text-xs font-bold text-amber-300">+{formatMoney(t.reward_kobo)}</p>
                 </div>
                 {t.claimed ? (
                   <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-yes/15 px-3 py-1.5 text-xs font-bold text-yes">

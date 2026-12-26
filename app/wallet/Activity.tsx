@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { formatSignedNaira } from "@/lib/format";
+import { formatSignedMoney } from "@/lib/format";
 import { tradeWording } from "@/lib/wording";
 import type { LedgerEntry } from "@/lib/types";
 
@@ -126,7 +126,7 @@ export function Activity({ ledger }: { ledger: LedgerEntry[] }) {
                         </span>
                       </span>
                       <span className={`shrink-0 text-sm font-bold tabular-nums ${l.amount_kobo >= 0 ? "text-yes" : "text-white"}`}>
-                        {formatSignedNaira(l.amount_kobo)}
+                        {formatSignedMoney(l.amount_kobo)}
                       </span>
                     </>
                   );

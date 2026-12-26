@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getViewer } from "@/lib/auth";
 import { friendlyError } from "@/lib/data";
-import { formatNaira } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/types";
@@ -19,7 +19,7 @@ export async function claimStreak(): Promise<ActionResult<string>> {
   if (error) return { ok: false, error: friendlyError(error.message) };
   const r = data as { streak: number; amount_kobo: number };
   revalidatePath("/", "layout");
-  return { ok: true, value: `Day ${r.streak} streak claimed: ${formatNaira(r.amount_kobo)} added to your wallet.` };
+  return { ok: true, value: `Day ${r.streak} streak claimed: ${formatMoney(r.amount_kobo)} added to your wallet.` };
 }
 
 /** Claims a one-time task reward into the wallet. */
@@ -32,7 +32,7 @@ export async function claimTask(taskId: string): Promise<ActionResult<string>> {
   if (error) return { ok: false, error: friendlyError(error.message) };
   const r = data as { amount_kobo: number };
   revalidatePath("/", "layout");
-  return { ok: true, value: `${formatNaira(r.amount_kobo)} added to your wallet.` };
+  return { ok: true, value: `${formatMoney(r.amount_kobo)} added to your wallet.` };
 }
 
 async function assertAdmin(): Promise<string | null> {

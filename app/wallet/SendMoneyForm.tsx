@@ -6,7 +6,7 @@ import { lookupMember, sendMoney, type P2PStatus } from "@/app/actions/wallet";
 import { FormMessage, inputCls } from "@/components/forms";
 import { useUI } from "@/context/UIContext";
 import { tradeWording } from "@/lib/wording";
-import { formatNaira } from "@/lib/format";
+import { formatMoney, usdToKobo } from "@/lib/format";
 
 /** Send money to another member by username. */
 export function SendMoneyForm({ status }: { status: P2PStatus | null }) {
@@ -21,7 +21,7 @@ export function SendMoneyForm({ status }: { status: P2PStatus | null }) {
   const [pending, startTransition] = useTransition();
   const [checking, startCheck] = useTransition();
 
-  const kobo = Math.round((Number.parseFloat(amount) || 0) * 100);
+  const kobo = usdToKobo(Number.parseFloat(amount) || 0);
   const sendable = status?.sendable_kobo ?? 0;
   const min = status?.min_kobo ?? 10_000;
   const cleanName = username.trim().replace(/^@/, "");
@@ -55,7 +55,7 @@ export function SendMoneyForm({ status }: { status: P2PStatus | null }) {
   }
 
   const blocker =
-    !found ? "Enter a username" : kobo < min ? `Minimum ${formatNaira(min)}` : kobo > sendable ? `Up to ${formatNaira(sendable)} (your balance)` : null;
+    !found ? "Enter a username" : kobo < min ? `Minimum ${formatMoney(min)}` : kobo > sendable ? `Up to ${formatMoney(sendable)} (your balance)` : null;
 
   const send = () => {
     setConfirming(false);
@@ -63,7 +63,7 @@ export function SendMoneyForm({ status }: { status: P2PStatus | null }) {
     startTransition(async () => {
       const res = await sendMoney(cleanName, kobo, note);
       if (!res.ok) return setError(res.error);
-      toast(`Sent ${formatNaira(kobo)} to @${res.value}.`);
+      toast(`Sent ${formatMoney(kobo)} to @${res.value}.`);
       setAmount("");
       setNote("");
     });
@@ -72,7 +72,7 @@ export function SendMoneyForm({ status }: { status: P2PStatus | null }) {
   return (
     <div className="space-y-3">
       <p className="rounded-xl bg-bg px-3 py-2 text-xs text-muted">
-        You can send any amount up to your balance: <span className="font-bold text-white">{formatNaira(sendable)}</span>.
+        You can send any amount up to your balance: <span className="font-bold text-white">{formatMoney(sendable)}</span>.
       </p>
 
       <div>
@@ -111,16 +111,16 @@ export function SendMoneyForm({ status }: { status: P2PStatus | null }) {
 
       <div>
         <label htmlFor="send-amount" className="mb-1.5 block text-xs font-semibold text-white">
-          Amount
+          Amount (testnet USDC)
         </label>
         <div className="relative">
-          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg font-semibold text-muted">₦</span>
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg font-semibold text-muted">$</span>
           <input
             id="send-amount"
             type="number"
-            inputMode="numeric"
+            inputMode="decimal"
             min="0"
-            step="1"
+            step="0.01"
             placeholder="0"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
@@ -146,7 +146,7 @@ export function SendMoneyForm({ status }: { status: P2PStatus | null }) {
         className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-3 font-bold text-black transition hover:brightness-110 disabled:cursor-not-allowed disabled:bg-card-2 disabled:text-muted"
       >
         {pending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-        {pending ? "Sending..." : (blocker ?? `Send ${formatNaira(kobo)} to @${found?.username}`)}
+        {pending ? "Sending..." : (blocker ?? `Send ${formatMoney(kobo)} to @${found?.username}`)}
       </button>
 
       {confirming && found && (
@@ -155,7 +155,7 @@ export function SendMoneyForm({ status }: { status: P2PStatus | null }) {
             <p id="confirm-send-title" className="flex items-center gap-2 font-bold text-white">
               <AlertTriangle className="size-5 text-amber-300" /> Confirm transfer
             </p>
-            <p className="mt-3 text-center text-3xl font-extrabold tabular-nums text-white">{formatNaira(kobo)}</p>
+            <p className="mt-3 text-center text-3xl font-extrabold tabular-nums text-white">{formatMoney(kobo)}</p>
             <p className="text-center text-sm text-muted">
               to <span className="font-semibold text-white">@{found.username}</span>
               {found.school ? ` · ${found.school}` : ""}
@@ -178,7 +178,7 @@ export function SendMoneyForm({ status }: { status: P2PStatus | null }) {
                 onClick={send}
                 className="rounded-xl bg-brand py-3 text-sm font-bold text-black transition hover:brightness-110"
               >
-                Send {formatNaira(kobo)}
+                Send {formatMoney(kobo)}
               </button>
             </div>
           </div>

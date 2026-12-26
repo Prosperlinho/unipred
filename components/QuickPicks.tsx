@@ -7,14 +7,14 @@ import { useEffect, useMemo, useRef, useState, useTransition, type PointerEvent 
 import { createPortal } from "react-dom";
 import { placeBet } from "@/app/actions/trade";
 import { useUI } from "@/context/UIContext";
-import { compactNaira, formatNaira, formatPct, timeLeft } from "@/lib/format";
+import { compactMoney, formatMoney, formatPct, timeLeft, usdToKobo } from "@/lib/format";
 import { estimateBet, marketProbYes } from "@/lib/pool";
 import type { Market, Outcome } from "@/lib/types";
 import { useNow } from "@/lib/useNow";
 import { CategoryBadge } from "./CategoryBadge";
 
 const SWIPE = 90; // px to count as a swipe
-const QUICK = [200, 500, 1000, 2000];
+const QUICK = [1, 5, 10, 25];
 const PICKS_KEY = "unipred_picks";
 
 function todayKey() {
@@ -171,8 +171,8 @@ export function QuickPicks({
               const p = marketProbYes(m);
               const closes = new Date(m.closes_at).getTime();
               const pot = m.engine === "amm" ? Number(m.volume_kobo) : Number(m.stake_yes_kobo) + Number(m.stake_no_kobo);
-              const yesPays = estimateBet(m, "YES", 100_000, feeBps)?.payoutKobo ?? 0;
-              const noPays = estimateBet(m, "NO", 100_000, feeBps)?.payoutKobo ?? 0;
+              const yesPays = estimateBet(m, "YES", usdToKobo(1), feeBps)?.payoutKobo ?? 0;
+              const noPays = estimateBet(m, "NO", usdToKobo(1), feeBps)?.payoutKobo ?? 0;
               const style = top
                 ? {
                     transform: `translate(${dx}px, ${dy}px) rotate(${rot}deg)`,
@@ -253,7 +253,7 @@ export function QuickPicks({
                         <p className={`text-5xl font-black tabular-nums ${p >= 0.5 ? "text-yes" : "text-no"}`}>{formatPct(p)}</p>
                       </div>
                       <div className="text-right">
-                        <p className="text-lg font-extrabold tabular-nums text-white">{compactNaira(pot)}</p>
+                        <p className="text-lg font-extrabold tabular-nums text-white">{compactMoney(pot)}</p>
                         <p className="inline-flex items-center gap-1 text-[11px] text-muted">
                           <Users className="size-3" /> {m.traders} in the market
                         </p>
@@ -264,8 +264,8 @@ export function QuickPicks({
                       <div className="rounded-r-full bg-no" style={{ width: `${(1 - p) * 100}%` }} />
                     </div>
                     <div className="mt-2 flex justify-between text-[11px] tabular-nums text-muted">
-                      <span>₦1k on YES → ~{compactNaira(Number(m.stake_no_kobo) > 0 || m.engine === "amm" ? yesPays : 100_000)}</span>
-                      <span>₦1k on NO → ~{compactNaira(Number(m.stake_yes_kobo) > 0 || m.engine === "amm" ? noPays : 100_000)}</span>
+                      <span>$1 on YES → ~{compactMoney(Number(m.stake_no_kobo) > 0 || m.engine === "amm" ? yesPays : usdToKobo(1))}</span>
+                      <span>$1 on NO → ~{compactMoney(Number(m.stake_yes_kobo) > 0 || m.engine === "amm" ? noPays : usdToKobo(1))}</span>
                     </div>
                   </div>
                 </article>
@@ -328,21 +328,22 @@ function StakeSheet({
 }) {
   const { toast } = useUI();
   const router = useRouter();
-  const [amount, setAmount] = useState("500");
+  const [amount, setAmount] = useState("5");
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const parsed = Number.parseInt(amount.replace(/[^\d]/g, ""), 10);
-  const naira = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  const est = naira > 0 ? estimateBet(market, side, naira * 100, feeBps) : null;
+  const parsed = Number.parseFloat(amount);
+  const usd = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  const stakeKobo = usdToKobo(usd);
+  const est = usd > 0 ? estimateBet(market, side, stakeKobo, feeBps) : null;
   const yes = side === "YES";
 
   const confirm = () =>
     startTransition(async () => {
-      if (naira <= 0) return setError("Enter how much you want to trade");
+      if (usd <= 0) return setError("Enter how much you want to trade");
       setError(null);
-      const res = await placeBet(market.id, side, naira * 100);
+      const res = await placeBet(market.id, side, stakeKobo);
       if (!res.ok) return setError(res.error);
-      toast(`${formatNaira(naira * 100)} on ${side} ✓`);
+      toast(`${formatMoney(stakeKobo)} testnet USDC on ${side} ✓`);
       router.refresh();
       onDone();
     });
@@ -355,20 +356,19 @@ function StakeSheet({
         <p className="mt-1 line-clamp-2 font-semibold text-white">{market.question}</p>
 
         <label htmlFor="trade-amount" className="mt-4 block text-xs font-semibold text-white">
-          How much? Type any amount or tap one below
+          How much testnet USDC? Type any amount or tap one below
         </label>
         <div className="relative mt-1.5">
-          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg font-semibold text-muted">₦</span>
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg font-semibold text-muted">$</span>
           <input
             id="trade-amount"
             type="text"
-            inputMode="numeric"
-            pattern="[0-9]*"
+            inputMode="decimal"
             autoComplete="off"
             placeholder="0"
             value={amount}
             onChange={(e) => {
-              setAmount(e.target.value.replace(/[^\d]/g, "").slice(0, 9));
+              setAmount(e.target.value.replace(/[^\d.]/g, "").slice(0, 9));
               setError(null);
             }}
             onKeyDown={(e) => {
@@ -388,17 +388,17 @@ function StakeSheet({
                 setError(null);
               }}
               className={`rounded-xl py-2.5 text-sm font-bold tabular-nums transition ${
-                naira === q ? (yes ? "bg-yes text-black" : "bg-no text-black") : "border border-line bg-card text-white"
+                usd === q ? (yes ? "bg-yes text-black" : "bg-no text-black") : "border border-line bg-card text-white"
               }`}
             >
-              ₦{q.toLocaleString("en-NG")}
+              ${q}
             </button>
           ))}
         </div>
 
         <div className="mt-3 flex items-center justify-between rounded-xl bg-card px-3 py-2.5 text-sm">
           <span className="text-muted">If {side} wins you get ~</span>
-          <span className="font-extrabold tabular-nums text-white">{est ? formatNaira(est.payoutKobo) : "—"}</span>
+          <span className="font-extrabold tabular-nums text-white">{est ? formatMoney(est.payoutKobo) : "—"}</span>
         </div>
         {error && <p className="mt-2 text-sm text-no">{error}</p>}
 
@@ -409,13 +409,13 @@ function StakeSheet({
           <button
             type="button"
             onClick={confirm}
-            disabled={pending || naira <= 0}
+            disabled={pending || usd <= 0}
             className={`flex items-center justify-center gap-2 rounded-xl py-3 font-extrabold text-black transition hover:brightness-110 disabled:opacity-60 ${
               yes ? "bg-yes" : "bg-no"
             }`}
           >
             {pending && <Loader2 className="size-4 animate-spin" />}
-            {naira > 0 ? `Trade ₦${naira.toLocaleString("en-NG")} on ${side}` : "Enter an amount"}
+            {usd > 0 ? `Trade $${usd} testnet USDC on ${side}` : "Enter an amount"}
           </button>
         </div>
         <p className="mt-2 text-center text-[11px] text-muted">18+ · Only trade with what you can afford to lose.</p>

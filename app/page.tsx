@@ -8,7 +8,7 @@ import { getRequestTime } from "@/lib/time";
 import { getViewer } from "@/lib/auth";
 import { getActiveSchools, getSettings } from "@/lib/data";
 import { isSupabaseConfigured } from "@/lib/env";
-import { formatNaira } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { formatTestnetUsdc } from "@/lib/usdc";
 import { createClient } from "@/lib/supabase/server";
 import { getCachedPrizeBoard } from "@/lib/publicData";
@@ -61,7 +61,7 @@ export default async function HomePage() {
               href="/leaderboard"
               className="mx-auto mt-4 flex w-fit items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-4 py-2 text-sm font-semibold text-amber-300 lg:mx-0"
             >
-              <Trophy className="size-4" /> {formatNaira(poolKobo)} prize pool this week · top 5 win
+              <Trophy className="size-4" /> {formatMoney(poolKobo)} prize pool this week · top 5 win
               <ArrowRight className="size-4" />
             </Link>
           )}

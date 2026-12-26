@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { getViewer } from "@/lib/auth";
 import { friendlyError } from "@/lib/data";
-import { formatNaira } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { dispatchNotifications } from "@/lib/notify";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult, Outcome } from "@/lib/types";
@@ -68,7 +68,7 @@ export async function resolveRoomQuestion(marketId: string, outcome: Outcome, ro
   revalidatePath(`/markets/${marketId}`);
   send();
   const r = data as { winners: number; paid_kobo: number };
-  return { ok: true, value: `Resolved ${outcome}. Paid ${formatNaira(r.paid_kobo)} to ${r.winners} winner(s).` };
+  return { ok: true, value: `Resolved ${outcome}. Paid ${formatMoney(r.paid_kobo)} to ${r.winners} winner(s).` };
 }
 
 export async function cancelRoomQuestion(marketId: string, roomId: string): Promise<ActionResult<string>> {
@@ -77,7 +77,7 @@ export async function cancelRoomQuestion(marketId: string, roomId: string): Prom
   if (error) return { ok: false, error: friendlyError(error.message) };
   revalidatePath(`/rooms/${roomId}`);
   send();
-  return { ok: true, value: `Cancelled. Refunded ${formatNaira((data as { refunded_kobo: number }).refunded_kobo)}.` };
+  return { ok: true, value: `Cancelled. Refunded ${formatMoney((data as { refunded_kobo: number }).refunded_kobo)}.` };
 }
 
 /** UniPred admins: suspend or restore a room. */

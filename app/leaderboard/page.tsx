@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Container } from "@/components/Container";
 import { getViewer } from "@/lib/auth";
 import { getActiveSchools, getSchools } from "@/lib/data";
-import { formatNaira, timeLeft } from "@/lib/format";
+import { formatMoney, timeLeft } from "@/lib/format";
 import { getCachedLeaderboard, getCachedPrizeBoard, getCachedSeasonStart } from "@/lib/publicData";
 import { getRequestTime } from "@/lib/time";
 import { LeaderboardControls, type Period } from "./LeaderboardControls";
@@ -27,9 +27,9 @@ interface Row {
 function profitView(r: { profit_kobo: number; markets: number }) {
   const p = Number(r.profit_kobo);
   if (r.markets === 0) return { text: "No trades yet", cls: "text-muted font-medium text-xs" };
-  if (p > 0) return { text: `+${formatNaira(p)}`, cls: "text-yes" };
-  if (p < 0) return { text: `-${formatNaira(-p)}`, cls: "text-no" };
-  return { text: formatNaira(0), cls: "text-muted" };
+  if (p > 0) return { text: `+${formatMoney(p)}`, cls: "text-yes" };
+  if (p < 0) return { text: `-${formatMoney(-p)}`, cls: "text-no" };
+  return { text: formatMoney(0), cls: "text-muted" };
 }
 
 const MEDAL = ["text-amber-300", "text-slate-300", "text-amber-600"];
@@ -89,7 +89,7 @@ export default async function LeaderboardPage(props: PageProps<"/leaderboard">) 
               <p className="text-xs font-semibold uppercase tracking-wide text-amber-300">
                 {prize.status === "paid" ? "Prize pool · paid" : period === "week" ? "This week's prize pool" : "Last week's prize pool"}
               </p>
-              <p className="text-3xl font-black tabular-nums text-white">{formatNaira(prize.pool)}</p>
+              <p className="text-3xl font-black tabular-nums text-white">{formatMoney(prize.pool)}</p>
             </div>
             <Trophy className="size-10 shrink-0 text-amber-300" />
           </div>
@@ -107,7 +107,7 @@ export default async function LeaderboardPage(props: PageProps<"/leaderboard">) 
                     )}
                   </span>
                   <span className="shrink-0 font-bold tabular-nums text-amber-300">
-                    {formatNaira(r?.prize_kobo ?? Math.floor(prize.pool * share))}
+                    {formatMoney(r?.prize_kobo ?? Math.floor(prize.pool * share))}
                   </span>
                 </li>
               );

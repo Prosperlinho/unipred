@@ -33,7 +33,7 @@ export default async function TermsPage() {
         <p>
           UniPred is a prediction platform where members trade YES or NO on the outcome of events, mostly about university
           life in Nigeria. New markets use live prices: members buy YES or NO shares at the current price and each winning
-          share pays ₦100. Older pool markets use pool trading: amounts go into a pool for each side and the winning side shares the
+          share pays about $0.07 testnet USDC. Older pool markets use pool trading: amounts go into a pool for each side and the winning side shares the
           other side, as described in the House Rules.
         </p>
         <p>

@@ -2,7 +2,7 @@ import { Ban, CheckCircle2, Clock, Lock, Users } from "lucide-react";
 import Link from "next/link";
 import { memo } from "react";
 import { estimateBet, marketProbYes } from "@/lib/pool";
-import { compactNaira, formatPct, timeLeft } from "@/lib/format";
+import { compactMoney, formatPct, timeLeft, usdToKobo } from "@/lib/format";
 import type { Market } from "@/lib/types";
 import { CategoryBadge } from "./CategoryBadge";
 
@@ -16,10 +16,10 @@ interface Props {
 function MarketCardBase({ market, now, schoolLabel, feeBps }: Props) {
   const p = marketProbYes(market);
   // Estimated payout of a ₦1,000 trade on each side if trading closed now.
-  const yesPays = estimateBet(market, "YES", 100_000, feeBps)?.payoutKobo ?? 0;
-  const noPays = estimateBet(market, "NO", 100_000, feeBps)?.payoutKobo ?? 0;
+  const yesPays = estimateBet(market, "YES", usdToKobo(1), feeBps)?.payoutKobo ?? 0;
+  const noPays = estimateBet(market, "NO", usdToKobo(1), feeBps)?.payoutKobo ?? 0;
   const pot = Number(market.stake_yes_kobo) + Number(market.stake_no_kobo);
-  const hint = (pays: number, otherSide: number) => (otherSide > 0 || market.engine === "amm" ? `₦1k wins ~${compactNaira(pays)}` : "Be the first");
+  const hint = (pays: number, otherSide: number) => (otherSide > 0 || market.engine === "amm" ? `$1 collects ~${compactMoney(pays)}` : "Be the first");
   const closesAt = new Date(market.closes_at).getTime();
   const closed = now >= closesAt;
   const urgent = !closed && closesAt - now < 24 * 3_600_000;
@@ -91,7 +91,7 @@ function MarketCardBase({ market, now, schoolLabel, feeBps }: Props) {
         </span>
         <span className="shrink-0 text-right">
           <span className="block text-lg font-extrabold tabular-nums text-white">
-            {market.engine === "pool" ? compactNaira(pot) : compactNaira(market.volume_kobo)}
+            {market.engine === "pool" ? compactMoney(pot) : compactMoney(market.volume_kobo)}
           </span>
           <span className="inline-flex items-center gap-1 text-[11px] text-muted">
             <Users className="size-3" />

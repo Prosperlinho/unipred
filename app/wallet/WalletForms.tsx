@@ -6,10 +6,10 @@ import { useState, useTransition } from "react";
 import { requestWithdrawal, startDeposit } from "@/app/actions/wallet";
 import { FormMessage, inputCls } from "@/components/forms";
 import { useUI } from "@/context/UIContext";
-import { formatNaira } from "@/lib/format";
+import { formatMoney, formatNaira, usdToKobo, koboToUsd } from "@/lib/format";
 import type { PayoutAccount } from "@/lib/types";
 
-const QUICK = [500, 1000, 2000, 5000];
+const QUICK = [1, 5, 10, 25];
 
 function AmountInput({
   id,
@@ -24,13 +24,13 @@ function AmountInput({
 }) {
   return (
     <div className="relative">
-      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg font-semibold text-muted">₦</span>
+      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg font-semibold text-muted">$</span>
       <input
         id={id}
         type="number"
-        inputMode="numeric"
+        inputMode="decimal"
         min="0"
-        step="1"
+        step="0.01"
         placeholder="0"
         value={value}
         disabled={disabled}
@@ -45,7 +45,7 @@ export function DepositForm({ minKobo }: { minKobo: number }) {
   const [amount, setAmount] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const kobo = Math.round((Number.parseFloat(amount) || 0) * 100);
+  const kobo = usdToKobo(Number.parseFloat(amount) || 0);
 
   const submit = () => {
     setError(null);
@@ -59,7 +59,7 @@ export function DepositForm({ minKobo }: { minKobo: number }) {
   return (
     <div className="space-y-3">
       <label htmlFor="deposit-amount" className="block text-xs font-semibold text-white">
-        Amount to add
+        Amount to add (testnet USDC)
       </label>
       <AmountInput id="deposit-amount" value={amount} onChange={setAmount} disabled={pending} />
       <div className="grid grid-cols-4 gap-2">
@@ -70,7 +70,7 @@ export function DepositForm({ minKobo }: { minKobo: number }) {
             onClick={() => setAmount(String(q))}
             className="rounded-lg border border-line bg-bg py-1.5 text-xs font-semibold text-white hover:bg-card-2"
           >
-            ₦{q.toLocaleString()}
+            ${q}
           </button>
         ))}
       </div>
@@ -82,7 +82,7 @@ export function DepositForm({ minKobo }: { minKobo: number }) {
         className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-3 font-bold text-black transition hover:brightness-110 disabled:cursor-not-allowed disabled:bg-card-2 disabled:text-muted"
       >
         {pending ? <Loader2 className="size-4 animate-spin" /> : <ArrowDownToLine className="size-4" />}
-        {pending ? "Opening Paystack..." : kobo >= minKobo ? `Pay ${formatNaira(kobo)} with Paystack` : `Minimum ${formatNaira(minKobo)}`}
+        {pending ? "Opening Paystack..." : kobo >= minKobo ? `Pay ${formatMoney(kobo)} (${formatNaira(kobo)} via Paystack)` : `Minimum ${formatMoney(minKobo)}`}
       </button>
       <p className="text-center text-[11px] text-muted">Card, bank transfer or USSD via Paystack.</p>
     </div>
@@ -102,7 +102,7 @@ export function WithdrawForm({
   const [amount, setAmount] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const kobo = Math.round((Number.parseFloat(amount) || 0) * 100);
+  const kobo = usdToKobo(Number.parseFloat(amount) || 0);
 
   if (!account) {
     return (
@@ -115,7 +115,7 @@ export function WithdrawForm({
     );
   }
 
-  const blocker = kobo > balanceKobo ? "More than your balance" : kobo > 0 && kobo < minKobo ? `Minimum ${formatNaira(minKobo)}` : null;
+  const blocker = kobo > balanceKobo ? "More than your balance" : kobo > 0 && kobo < minKobo ? `Minimum ${formatMoney(minKobo)}` : null;
 
   const submit = () => {
     setError(null);
@@ -136,15 +136,15 @@ export function WithdrawForm({
         </p>
       </div>
       <label htmlFor="withdraw-amount" className="block text-xs font-semibold text-white">
-        Amount to withdraw
+        Amount to withdraw (testnet USDC)
       </label>
       <AmountInput id="withdraw-amount" value={amount} onChange={setAmount} disabled={pending} />
       <button
         type="button"
-        onClick={() => setAmount(String(Math.floor(balanceKobo / 100)))}
+        onClick={() => setAmount(koboToUsd(balanceKobo).toFixed(2))}
         className="text-xs font-semibold text-brand hover:underline"
       >
-        Withdraw everything ({formatNaira(Math.floor(balanceKobo / 100) * 100)})
+        Withdraw everything ({formatMoney(Math.floor(balanceKobo / 100) * 100)})
       </button>
       {error && <FormMessage error={error} />}
       <button
@@ -154,7 +154,7 @@ export function WithdrawForm({
         className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/40 py-3 font-bold text-white transition hover:border-white hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40"
       >
         {pending ? <Loader2 className="size-4 animate-spin" /> : <ArrowUpFromLine className="size-4" />}
-        {pending ? "Requesting..." : (blocker ?? (kobo > 0 ? `Withdraw ${formatNaira(kobo)}` : "Enter an amount"))}
+        {pending ? "Requesting..." : (blocker ?? (kobo > 0 ? `Withdraw ${formatMoney(kobo)}` : "Enter an amount"))}
       </button>
       <p className="text-center text-[11px] text-muted">The amount is held from your balance while we review it.</p>
     </div>

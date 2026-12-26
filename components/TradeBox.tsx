@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { placeBet } from "@/app/actions/trade";
 import { useUI } from "@/context/UIContext";
-import { compactNaira, formatNaira, formatPct, formatSignedNaira } from "@/lib/format";
+import { compactMoney, formatMoney, formatPct, formatSignedMoney, usdToKobo } from "@/lib/format";
 import { AMM_TRADE_FEE_BPS, cashOutValue, estimateBet } from "@/lib/pool";
 import { quoteBuy } from "@/lib/amm";
 import { useNow } from "@/lib/useNow";
@@ -40,7 +40,7 @@ interface Props {
   cashOutOpensAt?: number;
 }
 
-const QUICK_NAIRA = [500, 1000, 2000, 5000] as const;
+const QUICK_USD = [1, 5, 10, 25] as const;
 
 export function TradeBox(props: Props) {
   const { marketId, feeBps, minTradeKobo, balanceKobo } = props;
@@ -56,7 +56,7 @@ export function TradeBox(props: Props) {
   const { toast } = useUI();
   const now = useNow(props.serverNow, 15_000);
   const [side, setSide] = useState<Outcome>(props.initialSide);
-  const [amount, setAmount] = useState(props.initialAmountNaira ? String(props.initialAmountNaira) : "");
+  const [amount, setAmount] = useState(props.initialAmountNaira ? (props.initialAmountNaira / 1398.16).toFixed(2) : "");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [confirming, setConfirming] = useState(false);
@@ -67,8 +67,8 @@ export function TradeBox(props: Props) {
   const loggedIn = balanceKobo !== null;
   const balance = balanceKobo ?? 0;
   const closed = now >= new Date(props.closesAt).getTime();
-  const naira = Number.parseFloat(amount);
-  const stakeKobo = Number.isFinite(naira) && naira > 0 ? Math.round(naira * 100) : 0;
+  const usd = Number.parseFloat(amount);
+  const stakeKobo = Number.isFinite(usd) && usd > 0 ? usdToKobo(usd) : 0;
   const est = estimateBet(pot, side, stakeKobo, feeBps);
   // Polymarket-style quote for house-liquidity markets: shares, average price, and what they'd sell for right away.
   const ammQuote = amm && stakeKobo > 0 ? quoteBuy({ pool_yes: pot.pool_yes, pool_no: pot.pool_no }, side, stakeKobo, AMM_TRADE_FEE_BPS) : null;
@@ -94,7 +94,7 @@ export function TradeBox(props: Props) {
   let blocker: string | null = null;
   if (closed) blocker = "Trading closed";
   else if (stakeKobo > balance) blocker = "Not enough in your wallet";
-  else if (stakeKobo > 0 && stakeKobo < minTradeKobo) blocker = `Minimum trade is ${formatNaira(minTradeKobo)}`;
+  else if (stakeKobo > 0 && stakeKobo < minTradeKobo) blocker = `Minimum trade is ${formatMoney(minTradeKobo)}`;
 
   const submit = () => {
     if (!est || blocker || pending) return;
@@ -111,7 +111,7 @@ export function TradeBox(props: Props) {
     startTransition(async () => {
       const res = await placeBet(marketId, side, stakeKobo);
       if (!res.ok) return setError(res.error);
-      toast(`Trade placed: ${formatNaira(res.value.amount_kobo)} on ${side}. Good luck!`);
+      toast(`Trade placed: ${formatMoney(res.value.amount_kobo)} on ${side}. Good luck!`);
       setAmount("");
     });
   };
@@ -145,7 +145,7 @@ export function TradeBox(props: Props) {
               <>Prices move as people trade</>
             ) : (
               <>
-                in the market <span className="font-semibold tabular-nums text-white">{formatNaira(total)}</span>
+                in the market <span className="font-semibold tabular-nums text-white">{formatMoney(total)}</span>
               </>
             )}
           </span>
@@ -153,8 +153,8 @@ export function TradeBox(props: Props) {
         </div>
         {!amm && (
           <div className="mt-1 flex justify-between tabular-nums">
-            <span className="text-yes">YES {compactNaira(props.stakeYesKobo)}</span>
-            <span className="text-no">NO {compactNaira(props.stakeNoKobo)}</span>
+            <span className="text-yes">YES {compactMoney(props.stakeYesKobo)}</span>
+            <span className="text-no">NO {compactMoney(props.stakeNoKobo)}</span>
           </div>
         )}
       </div>
@@ -211,7 +211,7 @@ export function TradeBox(props: Props) {
             >
               <span className="text-base">
                 {s}
-                {amm && <span className="ml-1.5 tabular-nums">₦{Math.round((s === "YES" ? yesShare : 1 - yesShare) * 100)}</span>}
+                {amm && <span className="ml-1.5 tabular-nums">${((s === "YES" ? yesShare : 1 - yesShare) * 100 / 1398.16).toFixed(3)}</span>}
               </span>
               <span className="text-xs tabular-nums opacity-80">{formatPct(s === "YES" ? yesShare : 1 - yesShare)} {amm ? "chance" : "of the market"}</span>
             </button>
@@ -221,16 +221,16 @@ export function TradeBox(props: Props) {
 
       <div>
         <label htmlFor="trade-amount" className="mb-1.5 block text-xs font-semibold text-white">
-          How much do you want to trade?
+          How much testnet USDC do you want to trade?
         </label>
         <div className="relative">
-          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg font-semibold text-muted">₦</span>
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg font-semibold text-muted">$</span>
           <input
             id="trade-amount"
             type="number"
-            inputMode="numeric"
+            inputMode="decimal"
             min="0"
-            step="1"
+            step="0.01"
             placeholder="0"
             value={amount}
             disabled={closed || pending}
@@ -245,7 +245,7 @@ export function TradeBox(props: Props) {
           />
         </div>
         <div className="mt-2 grid grid-cols-4 gap-2">
-          {QUICK_NAIRA.map((q) => (
+          {QUICK_USD.map((q) => (
             <button
               key={q}
               type="button"
@@ -253,7 +253,7 @@ export function TradeBox(props: Props) {
               onClick={() => setAmount(String(q))}
               className="rounded-lg border border-line bg-bg py-1.5 text-xs font-semibold text-white transition hover:bg-card-2 disabled:opacity-40"
             >
-              ₦{q.toLocaleString()}
+              ${q}
             </button>
           ))}
         </div>
@@ -261,7 +261,7 @@ export function TradeBox(props: Props) {
           <span className="flex min-w-0 items-center gap-2 text-xs text-muted">
             <Wallet className="size-4 shrink-0 text-amber-300" />
             <span className="shrink-0">Wallet</span>
-            <span className="truncate font-bold tabular-nums text-white">{formatNaira(balance)}</span>
+            <span className="truncate font-bold tabular-nums text-white">{formatMoney(balance)}</span>
           </span>
           <Link
             href="/wallet"
@@ -279,25 +279,25 @@ export function TradeBox(props: Props) {
               <div>
                 <p className="text-[11px] text-muted">You get</p>
                 <p className="text-lg font-extrabold tabular-nums text-white">{ammQuote.shares.toFixed(1)} shares</p>
-                <p className="text-[11px] tabular-nums text-muted">avg ₦{(ammQuote.avgPriceKobo / 100).toFixed(2)} each</p>
+                <p className="text-[11px] tabular-nums text-muted">avg ${(ammQuote.avgPriceKobo / 100 / 1398.16).toFixed(3)} each</p>
               </div>
               <div className="text-right">
                 <p className="text-[11px] text-muted">If {side} wins</p>
-                <p className={`text-lg font-extrabold tabular-nums ${side === "YES" ? "text-yes" : "text-no"}`}>{formatNaira(ammQuote.payoutKobo)}</p>
-                <p className="text-[11px] tabular-nums text-muted">₦100 per share · {formatSignedNaira(ammQuote.profitKobo)}</p>
+                <p className={`text-lg font-extrabold tabular-nums ${side === "YES" ? "text-yes" : "text-no"}`}>{formatMoney(ammQuote.payoutKobo)}</p>
+                <p className="text-[11px] tabular-nums text-muted">about $0.07 per share · {formatSignedMoney(ammQuote.profitKobo)}</p>
               </div>
             </div>
             <p className="mt-2 rounded-lg bg-card px-2.5 py-1.5 text-[11px] text-muted">
-              Worth about <b className="text-white">{formatNaira(sellNowKobo)}</b> if you sold straight away (fees + price move), so
+              Worth about <b className="text-white">{formatMoney(sellNowKobo)}</b> if you sold straight away (fees + price move), so
               you only profit if the prices move your way or {side} wins.
             </p>
             <div className="mt-2 flex items-center justify-between border-t border-line pt-2 text-xs text-muted">
               <span>{side} price</span>
               <span className="inline-flex items-center gap-1 tabular-nums">
-                ₦{Math.round((side === "YES" ? yesShare : 1 - yesShare) * 100)}
+                ${((side === "YES" ? yesShare : 1 - yesShare) * 100 / 1398.16).toFixed(3)}
                 <ArrowRight className="size-3" />
                 <span className="font-semibold text-white">
-                  ₦{Math.round((side === "YES" ? ammQuote.probYesAfter : 1 - ammQuote.probYesAfter) * 100)}
+                  ${((side === "YES" ? ammQuote.probYesAfter : 1 - ammQuote.probYesAfter) * 100 / 1398.16).toFixed(3)}
                 </span>
               </span>
             </div>
@@ -306,12 +306,12 @@ export function TradeBox(props: Props) {
           <>
             <p className="text-xs text-muted">If {side} wins and trading closed now, you&apos;d get</p>
             <p className={`text-2xl font-extrabold tabular-nums ${side === "YES" ? "text-yes" : "text-no"}`}>
-              {formatNaira(est.payoutKobo)}
+              {formatMoney(est.payoutKobo)}
             </p>
             <p className="text-xs text-muted">
               {otherPot > 0 ? (
                 <>
-                  <span className="font-semibold text-white">{formatSignedNaira(est.profitKobo)}</span> profit. Lose your amount if{" "}
+                  <span className="font-semibold text-white">{formatSignedMoney(est.profitKobo)}</span> profit. Lose your amount if{" "}
                   {other} wins.
                 </>
               ) : (
@@ -337,7 +337,7 @@ export function TradeBox(props: Props) {
       <p className="flex gap-1.5 text-[11px] leading-relaxed text-muted">
         <Info className="mt-0.5 size-3.5 shrink-0" />
         {amm
-          ? "prices move with every trade · each winning share pays ₦100 · cash out from halfway, at the live price."
+          ? "prices move with every trade · each winning share pays about $0.07 testnet USDC · cash out from halfway, at the live price."
           : `Estimate only · ${feeBps / 100}% fee on profit · ${props.exitFeeBps / 100}% fee to cash out early.`}
       </p>
 
@@ -356,7 +356,7 @@ export function TradeBox(props: Props) {
         }`}
       >
         {pending && <Loader2 className="size-4 animate-spin" />}
-        {pending ? "Placing trade..." : (blocker ?? (stakeKobo > 0 ? `Trade ${formatNaira(stakeKobo)} on ${side}` : "Enter an amount"))}
+        {pending ? "Placing trade..." : (blocker ?? (stakeKobo > 0 ? `Trade ${formatMoney(stakeKobo)} on ${side}` : "Enter an amount"))}
       </button>
 
       {confirming && est && (
@@ -369,19 +369,19 @@ export function TradeBox(props: Props) {
             <div className="mt-3 grid grid-cols-2 gap-2 text-center">
               <div className="rounded-xl bg-card p-3">
                 <p className="text-[10px] uppercase tracking-wide text-muted">You put in</p>
-                <p className="text-lg font-extrabold tabular-nums text-white">{formatNaira(stakeKobo)}</p>
+                <p className="text-lg font-extrabold tabular-nums text-white">{formatMoney(stakeKobo)}</p>
                 <p className={`text-xs font-bold ${side === "YES" ? "text-yes" : "text-no"}`}>on {side}</p>
               </div>
               <div className="rounded-xl bg-card p-3">
                 <p className="text-[10px] uppercase tracking-wide text-muted">If {side} wins (est.)</p>
                 <p className={`text-lg font-extrabold tabular-nums ${side === "YES" ? "text-yes" : "text-no"}`}>
-                  {formatNaira(est.payoutKobo)}
+                  {formatMoney(est.payoutKobo)}
                 </p>
                 <p className="text-xs text-muted">may change until closing</p>
               </div>
             </div>
             <ul className="mt-3 space-y-1.5 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-xs leading-relaxed text-amber-100">
-              <li>• You lose {formatNaira(stakeKobo)} if {other} wins.</li>
+              <li>• You lose {formatMoney(stakeKobo)} if {other} wins.</li>
               <li>
                 • {amm ? "Odds can move before your trade goes through. Cash-out opens halfway to closing, at the live price." : `Payout is an estimate. Cash-out opens halfway to closing and costs ${props.exitFeeBps / 100}%.`}
               </li>
@@ -409,7 +409,7 @@ export function TradeBox(props: Props) {
                   side === "YES" ? "bg-yes" : "bg-no"
                 }`}
               >
-                Confirm {formatNaira(stakeKobo)} on {side}
+                Confirm {formatMoney(stakeKobo)} on {side}
               </button>
             </div>
           </div>
@@ -419,9 +419,9 @@ export function TradeBox(props: Props) {
       <div className="flex justify-center">
         <ShareButton
           variant="subtle"
-          label={stakeKobo > 0 ? `Share this trade (${formatNaira(stakeKobo)} on ${side})` : `Share a ${side} trade link`}
+          label={stakeKobo > 0 ? `Share this trade (${formatMoney(stakeKobo)} on ${side})` : `Share a ${side} trade link`}
           path={`/markets/${marketId}?side=${side}${stakeKobo > 0 ? `&amount=${Math.round(stakeKobo / 100)}` : ""}`}
-          text={`I'm on ${side} on "${props.question}"${stakeKobo > 0 ? ` with ${formatNaira(stakeKobo)}` : ""}. Think I'm wrong? Take the other side on UniPred:`}
+          text={`I'm on ${side} on "${props.question}"${stakeKobo > 0 ? ` with ${formatMoney(stakeKobo)}` : ""}. Think I'm wrong? Take the other side on UniPred:`}
           refUsername={props.refUsername}
         />
       </div>

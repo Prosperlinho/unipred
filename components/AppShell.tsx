@@ -14,7 +14,7 @@ import { WelcomeGuide } from "./WelcomeGuide";
 import { TourHost } from "./Tour";
 import type { GuideInfo } from "./Guide";
 import { SUPPORT_EMAIL } from "./LegalPage";
-import { formatNaira } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { Toaster } from "./Toaster";
 import { PwaSetup } from "./AppAlerts";
 import { PullToRefresh } from "./PullToRefresh";
@@ -44,9 +44,9 @@ export async function AppShell({ children }: { children: ReactNode }) {
     feePct: settings.pool_fee_bps / 100,
     exitFeePct: settings.exit_fee_bps / 100,
     referralPct: settings.referral_share_bps / 100,
-    minBet: formatNaira(settings.min_trade_kobo),
-    minDeposit: formatNaira(settings.min_deposit_kobo),
-    minWithdrawal: formatNaira(settings.min_withdrawal_kobo),
+    minBet: formatMoney(settings.min_trade_kobo),
+    minDeposit: formatMoney(settings.min_deposit_kobo),
+    minWithdrawal: formatMoney(settings.min_withdrawal_kobo),
     supportEmail: SUPPORT_EMAIL,
   };
   const showWelcome = !!profile && !needsRules && profile.onboarded_at === null;

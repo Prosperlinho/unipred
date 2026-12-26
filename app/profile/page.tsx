@@ -8,7 +8,7 @@ import { OpenGuideButton } from "@/components/OpenGuideButton";
 import { ShareButton } from "@/components/ShareButton";
 import { requireViewer } from "@/lib/auth";
 import { getSchools, getSettings } from "@/lib/data";
-import { formatNaira, initials } from "@/lib/format";
+import { formatMoney, initials } from "@/lib/format";
 import { getOrigin } from "@/lib/origin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -44,7 +44,7 @@ export default async function ProfilePage() {
   const p = viewer.profile;
 
   const links = [
-    { href: "/wallet", label: "Wallet", detail: formatNaira(viewer.balanceKobo), Icon: Wallet },
+    { href: "/wallet", label: "Wallet", detail: formatMoney(viewer.balanceKobo), Icon: Wallet },
     { href: "/portfolio", label: "Portfolio", detail: "Positions & proposals", Icon: Briefcase },
     { href: "/unp", label: "UNP points", detail: "Testnet record and sponsor pool share", Icon: Gift },
     { href: "/rooms", label: "Community rooms", detail: "Your crew's own questions", Icon: Users },
@@ -100,7 +100,7 @@ export default async function ProfilePage() {
           </div>
           <div className="rounded-xl bg-bg p-2.5">
             <p className="text-[10px] uppercase tracking-wide text-muted">Earned</p>
-            <p className="text-lg font-bold tabular-nums text-yes">{formatNaira(earnedKobo)}</p>
+            <p className="text-lg font-bold tabular-nums text-yes">{formatMoney(earnedKobo)}</p>
           </div>
         </div>
         {stats && <InviteProgress stats={stats} />}
@@ -110,7 +110,7 @@ export default async function ProfilePage() {
             variant="button"
             label="Share"
             path="/"
-            text={`Join me on UniPred: predict what happens at ${school?.short_name ?? "our school"} and get paid in naira when you're right.`}
+            text={`Join me on UniPred: predict what happens at ${school?.short_name ?? "our school"} and collect testnet USDC when you're right.`}
             refUsername={p.username}
           />
         </div>
