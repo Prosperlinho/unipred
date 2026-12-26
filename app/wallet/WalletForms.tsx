@@ -6,7 +6,7 @@ import { useState, useTransition } from "react";
 import { requestWithdrawal, startDeposit } from "@/app/actions/wallet";
 import { FormMessage, inputCls } from "@/components/forms";
 import { useUI } from "@/context/UIContext";
-import { formatMoney, formatNaira, usdToKobo, koboToUsd } from "@/lib/format";
+import { formatMoney, usdToKobo, koboToUsd } from "@/lib/format";
 import type { PayoutAccount } from "@/lib/types";
 import { validatePayoutAddress } from "@/lib/address";
 import { passkeyAddress } from "@/lib/passkeyWallet";
@@ -84,7 +84,7 @@ export function DepositForm({ minKobo }: { minKobo: number }) {
         className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-3 font-bold text-black transition hover:brightness-110 disabled:cursor-not-allowed disabled:bg-card-2 disabled:text-muted"
       >
         {pending ? <Loader2 className="size-4 animate-spin" /> : <ArrowDownToLine className="size-4" />}
-        {pending ? "Opening Paystack..." : kobo >= minKobo ? `Pay ${formatMoney(kobo)} (${formatNaira(kobo)} via Paystack)` : `Minimum ${formatMoney(minKobo)}`}
+        {pending ? "Opening Paystack..." : kobo >= minKobo ? `Pay ${formatMoney(kobo)} with Paystack` : `Minimum ${formatMoney(minKobo)}`}
       </button>
       <p className="text-center text-[11px] text-muted">Card, bank transfer or USSD via Paystack.</p>
     </div>

@@ -966,7 +966,7 @@ async function handlePost(req: Request) {
       admin.from("profiles").select("username").eq("id", link.user_id).maybeSingle(),
       admin.from("wallets").select("balance_kobo").eq("user_id", link.user_id).maybeSingle(),
     ]);
-    return reply(p ? `@${p.username} balance: $${(Number(w?.balance_kobo ?? 0) / 100 / 1398.16).toFixed(2)} testnet USDC (₦${(Number(w?.balance_kobo ?? 0) / 100).toLocaleString()}). Testnet only, no real value yet.` : "I cannot find that account.");
+    return reply(p ? `@${p.username} balance: $${(Number(w?.balance_kobo ?? 0) / 100 / 1398.16).toFixed(2)} testnet USDC. Testnet only, no real value yet.` : "I cannot find that account.");
   }
 
   if (/^trade\b/i.test(msg) && !/^trade\s+(yes|no)\s+#?[a-z0-9]{2,10}\s+\d[\d,]*$/i.test(normalizeUsdcAmounts(msg)))

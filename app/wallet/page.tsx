@@ -6,7 +6,7 @@ import { FormMessage } from "@/components/forms";
 import { requireViewer } from "@/lib/auth";
 import { getSettings } from "@/lib/data";
 import { isTestMode } from "@/lib/env";
-import { formatMoney, formatNaira, formatSignedMoney } from "@/lib/format";
+import { formatMoney, formatSignedMoney } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { getRequestTime } from "@/lib/time";
 import type { LedgerEntry, PayoutAccount, Withdrawal } from "@/lib/types";
@@ -73,7 +73,7 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
         <div className="pointer-events-none absolute -right-10 -top-14 size-48 rounded-full bg-brand/15 blur-3xl" />
         <p className="relative text-xs font-medium text-muted">Balance · testnet USDC</p>
         <p className="relative mt-1 text-[40px] font-black leading-none tabular-nums text-white">{formatTestnetUsdc(viewer.balanceKobo, settings.ngn_per_usd)}</p>
-        <p className="relative mt-1 text-xs text-muted">{formatNaira(viewer.balanceKobo)} at ₦{settings.ngn_per_usd.toLocaleString()} per dollar. Testnet only, no real value yet.</p>
+        <p className="relative mt-1 text-xs text-muted">Testnet USDC. No real value yet.</p>
         <div className="relative mt-2 flex flex-wrap items-center gap-2 text-xs">
           {change24h !== 0 && (
             <span
@@ -151,7 +151,6 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
       <PasskeyPanel
         username={viewer.profile.username}
         savedAddress={(usdcStatus.data as { elysium_address?: string | null } | null)?.elysium_address ?? null}
-        claimableUnits={Number((usdcStatus.data as { claimable_usdc_units?: number } | null)?.claimable_usdc_units ?? 0)}
       />
 
       <div className="mt-4">

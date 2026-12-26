@@ -3,33 +3,24 @@
 import { Check, Copy } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
 import { registerElysiumAddress } from "@/app/actions/usdc";
-import { ELYSIUM_TESTNET, SELECTORS, elysiumCall, encodeAddress, onchainContracts } from "@/lib/elysium";
+import { ELYSIUM_TESTNET } from "@/lib/elysium";
 import { createPasskeyWallet, passkeyAddress } from "@/lib/passkeyWallet";
-import { formatUsdcUnits } from "@/lib/usdc";
 
 export function PasskeyPanel({
   username,
   savedAddress,
-  claimableUnits,
 }: {
   username: string;
   savedAddress: string | null;
-  claimableUnits: number;
 }) {
   const [address, setAddress] = useState<string | null>(savedAddress);
-  const [onchainUnits, setOnchainUnits] = useState<bigint | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     const local = passkeyAddress();
-    const target = address ?? local;
     if (!address && local) queueMicrotask(() => setAddress(local));
-    if (!target) return;
-    elysiumCall(onchainContracts.mockUsdc, SELECTORS.balanceOf + encodeAddress(target))
-      .then(setOnchainUnits)
-      .catch(() => setOnchainUnits(null));
   }, [address]);
 
   function create() {
@@ -84,14 +75,6 @@ export function PasskeyPanel({
               {copied ? "Copied" : "Copy"}
             </button>
           </div>
-          <p className="text-muted">
-            Testnet USDC in wallet:{" "}
-            <span className="font-bold text-white">
-              {onchainUnits === null ? "checking..." : formatUsdcUnits(Number(onchainUnits))}
-            </span>
-            {" · "}Claimable:{" "}
-            <span className="font-bold text-white">{formatUsdcUnits(claimableUnits)}</span>
-          </p>
           <a
             href={`${ELYSIUM_TESTNET.explorerUrl}/address/${address}`}
             target="_blank"
@@ -100,11 +83,6 @@ export function PasskeyPanel({
           >
             View on explorer
           </a>
-          {claimableUnits > 0 && (
-            <p className="text-xs text-muted">
-Claimable is recorded for you and sent onchain once the relayer is on.
-            </p>
-          )}
         </div>
       ) : (
         <button

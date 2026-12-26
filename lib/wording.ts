@@ -38,5 +38,11 @@ export function tradeWording(text: string | null | undefined) {
   if (!text) return text;
   let out = text;
   for (const [re, to] of RULES) out = out.replace(re, to);
+  // Stored ledger/notification descriptions carry old naira amounts
+  // ("Traded ₦279,632 on NO (pays ₦...)"). Show testnet USDC instead.
+  out = out.replace(/(?:₦|NGN\s*)([\d,]+(?:\.\d+)?)/gi, (_m, n: string) => {
+    const usd = Number(n.replace(/,/g, "")) / 1398.16;
+    return `$${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  });
   return out;
 }
