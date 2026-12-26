@@ -1,11 +1,9 @@
 "use client";
 
-import { ArrowDownToLine, ArrowUpFromLine, Landmark, Send, X, type LucideIcon } from "lucide-react";
-import Link from "next/link";
+import { ArrowDownToLine, ArrowUpFromLine, Send, X, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { P2PStatus } from "@/app/actions/wallet";
-import type { PayoutAccount } from "@/lib/types";
 import { SendMoneyForm } from "./SendMoneyForm";
 import { DepositForm, WithdrawForm } from "./WalletForms";
 
@@ -46,7 +44,6 @@ export function WalletActions({
   minDepositKobo,
   minWithdrawalKobo,
   balanceKobo,
-  account,
   p2p,
   testModeNote,
   initial,
@@ -55,7 +52,6 @@ export function WalletActions({
   minDepositKobo: number;
   minWithdrawalKobo: number;
   balanceKobo: number;
-  account: PayoutAccount | null;
   p2p: P2PStatus | null;
   testModeNote: ReactNode;
   initial?: Action | null;
@@ -64,16 +60,15 @@ export function WalletActions({
   const [open, setOpen] = useState<Action | null>(initial ?? null);
   const close = () => setOpen(null);
 
-  const buttons: Array<{ id: Action | "bank"; label: string; Icon: LucideIcon; primary?: boolean }> = [
+  const buttons: Array<{ id: Action; label: string; Icon: LucideIcon; primary?: boolean }> = [
     { id: "deposit", label: "Add money", Icon: ArrowDownToLine, primary: true },
     { id: "withdraw", label: "Withdraw", Icon: ArrowUpFromLine },
     { id: "send", label: "Send", Icon: Send },
-    { id: "bank", label: "Bank", Icon: Landmark },
   ];
 
   return (
     <>
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-3 gap-2">
         {buttons.map(({ id, label, Icon, primary }) => {
           const inner = (
             <>
@@ -87,11 +82,7 @@ export function WalletActions({
               <span className="text-xs font-medium text-white/80">{label}</span>
             </>
           );
-          return id === "bank" ? (
-            <Link key={id} href="/settings#payout" className="group flex flex-col items-center gap-1.5">
-              {inner}
-            </Link>
-          ) : (
+          return (
             <button key={id} type="button" onClick={() => setOpen(id)} className="group flex flex-col items-center gap-1.5">
               {inner}
             </button>
@@ -109,7 +100,7 @@ export function WalletActions({
       )}
       {open === "withdraw" && (
         <Sheet title="Withdraw" onClose={close}>
-          <WithdrawForm minKobo={minWithdrawalKobo} balanceKobo={balanceKobo} account={account} savedWalletAddress={savedWalletAddress ?? null} />
+          <WithdrawForm minKobo={minWithdrawalKobo} balanceKobo={balanceKobo} savedWalletAddress={savedWalletAddress ?? null} />
         </Sheet>
       )}
       {open === "send" && (

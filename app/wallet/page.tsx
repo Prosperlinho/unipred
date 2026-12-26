@@ -9,7 +9,7 @@ import { isTestMode } from "@/lib/env";
 import { formatMoney, formatSignedMoney } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { getRequestTime } from "@/lib/time";
-import type { LedgerEntry, PayoutAccount, Withdrawal } from "@/lib/types";
+import type { LedgerEntry, Withdrawal } from "@/lib/types";
 import type { P2PStatus } from "@/app/actions/wallet";
 import { Activity } from "./Activity";
 import { PasskeyPanel } from "./PasskeyPanel";
@@ -31,13 +31,8 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
   const viewer = await requireViewer("/wallet");
   const sp = await props.searchParams;
   const supabase = await createClient();
-  const [settings, { data: account }, { data: ledger }, { data: withdrawals }, { data: p2p }, usdcStatus, { data: walletProfile }] = await Promise.all([
+  const [settings, { data: ledger }, { data: withdrawals }, { data: p2p }, usdcStatus, { data: walletProfile }] = await Promise.all([
     getSettings(),
-    supabase
-      .from("payout_accounts")
-      .select("bank_code, bank_name, account_number, account_name")
-      .eq("user_id", viewer.id)
-      .maybeSingle<PayoutAccount>(),
     supabase.from("ledger").select("*").eq("user_id", viewer.id).order("created_at", { ascending: false }).limit(150),
     supabase
       .from("withdrawals")
@@ -97,7 +92,6 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
             minDepositKobo={settings.min_deposit_kobo}
             minWithdrawalKobo={settings.min_withdrawal_kobo}
             balanceKobo={viewer.balanceKobo}
-            account={account ?? null}
             p2p={(p2p as P2PStatus | null) ?? null}
             initial={initial}
             savedWalletAddress={(walletProfile as { payout_address?: string | null; elysium_address?: string | null } | null)?.payout_address ?? (walletProfile as { elysium_address?: string | null } | null)?.elysium_address ?? (usdcStatus.data as { elysium_address?: string | null } | null)?.elysium_address ?? null}
@@ -129,7 +123,7 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
           {pending.map((w) => (
             <li key={w.id} className="flex items-center justify-between rounded-2xl border border-amber-400/20 bg-amber-400/5 px-4 py-2.5 text-sm">
               <span className="inline-flex items-center gap-2 text-amber-100">
-                <Clock className="size-4 text-amber-300" /> Withdrawal to {w.destination_type === "wallet" ? "wallet" : "bank"} {w.status === "pending" ? "in review" : "on its way"}
+                <Clock className="size-4 text-amber-300" /> Withdrawal to wallet {w.status === "pending" ? "in review" : "on its way"}
               </span>
               <span className="font-bold tabular-nums text-white">{formatMoney(w.amount_kobo)}</span>
             </li>

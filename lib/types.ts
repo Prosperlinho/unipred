@@ -173,6 +173,7 @@ export interface PlatformSettings {
   signup_bonus_kobo: number;
   /** Naira per 1 USD for testnet USDC display/conversion records. */
   ngn_per_usd: number;
+  sponsor_placements: SponsorPlacement[];
 }
 
 export type ActionResult<T = undefined> = { ok: true; value: T } | { ok: false; error: string };
@@ -197,6 +198,18 @@ export interface Room {
 }
 
 export type BannerPlacement = "home" | "markets" | "leaderboard";
+export type SponsorPlacement = "home" | "markets" | "leaderboard" | "wallet" | "portfolio" | "market_detail" | "login" | "signup";
+export const SPONSOR_PLACEMENTS: Array<{ id: SponsorPlacement; label: string }> = [
+  { id: "home", label: "Home" },
+  { id: "markets", label: "Markets" },
+  { id: "leaderboard", label: "Leaderboard" },
+  { id: "wallet", label: "Wallet" },
+  { id: "portfolio", label: "Portfolio" },
+  { id: "market_detail", label: "Market detail" },
+  { id: "login", label: "Login" },
+  { id: "signup", label: "Signup" },
+];
+export const DEFAULT_SPONSOR_PLACEMENTS: SponsorPlacement[] = ["home", "markets", "leaderboard", "wallet", "portfolio", "market_detail"];
 
 export interface SponsorBanner {
   id: string;

@@ -2,11 +2,11 @@
 
 import { ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
-import { createBanner, deleteBanner, setBannerActive } from "@/app/actions/admin";
+import { createBanner, deleteBanner, setBannerActive, setSponsorPlacements } from "@/app/actions/admin";
 import { inputCls } from "@/components/forms";
 import { SponsorBanner } from "@/components/SponsorBanner";
 import { useUI } from "@/context/UIContext";
-import type { BannerPlacement, SponsorBanner as Banner } from "@/lib/types";
+import { SPONSOR_PLACEMENTS, type BannerPlacement, type SponsorBanner as Banner, type SponsorPlacement } from "@/lib/types";
 
 const PLACES: Array<{ id: BannerPlacement; label: string }> = [
   { id: "home", label: "Home (under the swipe deck)" },
@@ -33,10 +33,11 @@ async function shrinkImage(file: File): Promise<File> {
 }
 
 /** Create sponsor banners (with live preview) and manage existing ones. */
-export function BannerPanel({ banners, now }: { banners: Banner[]; now: number }) {
+export function BannerPanel({ banners, now, sponsorPlacements }: { banners: Banner[]; now: number; sponsorPlacements: SponsorPlacement[] }) {
   const { toast } = useUI();
   const formRef = useRef<HTMLFormElement>(null);
   const [pending, startTransition] = useTransition();
+  const [places, setPlaces] = useState<SponsorPlacement[]>(sponsorPlacements);
   const [preview, setPreview] = useState({ sponsor: "", title: "", description: "", cta: "", link: "", image: "" });
   const set = (k: keyof typeof preview, v: string) => setPreview((p) => ({ ...p, [k]: v }));
 
@@ -57,6 +58,31 @@ export function BannerPanel({ banners, now }: { banners: Banner[]; now: number }
 
   return (
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      <div className="rounded-2xl border border-line bg-card p-4 lg:col-span-2">
+        <p className="font-semibold text-white">Where the sponsor tab shows</p>
+        <p className="mt-1 text-xs text-muted">Tick the pages where the sponsor bar should appear. Changes save when you tap Save placements.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {SPONSOR_PLACEMENTS.map((p) => {
+            const on = places.includes(p.id);
+            return (
+              <button key={p.id} type="button" aria-pressed={on}
+                onClick={() => setPlaces((cur) => (on ? cur.filter((x) => x !== p.id) : [...cur, p.id]))}
+                className={`rounded-full border px-3.5 py-2 text-sm font-bold ${on ? "border-brand bg-brand text-black" : "border-line bg-bg text-white"}`}>
+                {on ? "✓ " : ""}{p.label}
+              </button>
+            );
+          })}
+        </div>
+        <button type="button" disabled={pending}
+          onClick={() => startTransition(async () => {
+            const res = await setSponsorPlacements(places);
+            toast(res.ok ? "Sponsor placements saved" : res.error, res.ok ? "success" : "error");
+          })}
+          className="mt-3 rounded-xl bg-brand px-4 py-2.5 text-sm font-bold text-black disabled:opacity-50">
+          Save placements
+        </button>
+      </div>
+
       <form
         ref={formRef}
         className="space-y-2 rounded-2xl border border-line bg-card p-4"

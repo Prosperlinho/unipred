@@ -68,7 +68,7 @@ export async function AppShell({ children }: { children: ReactNode }) {
               : null
           }
         />
-        <SponsorBar banners={sponsorBanners} />
+        <SponsorBar banners={sponsorBanners} placements={settings.sponsor_placements} />
         {profile?.is_banned && (
           <div className="flex items-start justify-center gap-2 bg-no/15 px-4 py-2 text-center text-xs font-medium text-no">
             <ShieldAlert className="mt-0.5 size-4 shrink-0" />

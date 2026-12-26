@@ -3,7 +3,7 @@ import { cache } from "react";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { tradeWording } from "@/lib/wording";
-import { GENERAL_SCHOOL_ID, type BannerPlacement, type PlatformSettings, type School, type SponsorBanner } from "@/lib/types";
+import { DEFAULT_SPONSOR_PLACEMENTS, GENERAL_SCHOOL_ID, SPONSOR_PLACEMENTS, type BannerPlacement, type PlatformSettings, type School, type SponsorBanner, type SponsorPlacement } from "@/lib/types";
 
 const DEFAULT_SETTINGS: PlatformSettings = {
   pool_fee_bps: 1000,
@@ -15,6 +15,7 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   exit_fee_bps: 1500,
   signup_bonus_kobo: 0,
   ngn_per_usd: 1398.16,
+  sponsor_placements: DEFAULT_SPONSOR_PLACEMENTS,
 };
 
 export const getSchools = cache(async (): Promise<School[]> => {
@@ -31,12 +32,17 @@ export const getSettings = cache(async (): Promise<PlatformSettings> => {
     .from("settings")
     .select("pool_fee_bps, min_trade_kobo, min_deposit_kobo, min_withdrawal_kobo, referral_share_bps, terms_version, exit_fee_bps, signup_bonus_kobo")
     .eq("id", 1)
-    .maybeSingle<Omit<PlatformSettings, "ngn_per_usd">>();
+    .maybeSingle<Omit<PlatformSettings, "ngn_per_usd" | "sponsor_placements">>();
   if (!data) return DEFAULT_SETTINGS;
   // Rate column arrives with migration 0042; tolerate its absence so the
   // site keeps working before the SQL is run.
   const rate = await supabase.from("settings").select("ngn_per_usd").eq("id", 1).maybeSingle<{ ngn_per_usd: number }>();
-  return { ...data, ngn_per_usd: Number(rate.data?.ngn_per_usd) || DEFAULT_SETTINGS.ngn_per_usd };
+  const sp = await supabase.from("settings").select("sponsor_placements").eq("id", 1).maybeSingle<{ sponsor_placements: string[] }>();
+  const valid = new Set(SPONSOR_PLACEMENTS.map((p) => p.id));
+  const placements = Array.isArray(sp.data?.sponsor_placements)
+    ? (sp.data.sponsor_placements.filter((p) => valid.has(p as SponsorPlacement)) as SponsorPlacement[])
+    : DEFAULT_SPONSOR_PLACEMENTS;
+  return { ...data, ngn_per_usd: Number(rate.data?.ngn_per_usd) || DEFAULT_SETTINGS.ngn_per_usd, sponsor_placements: placements };
 });
 
 /** Schools UniPred is currently open at: used for pickers and the market feed. */

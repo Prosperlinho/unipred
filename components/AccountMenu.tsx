@@ -81,7 +81,7 @@ export function AccountMenu({ username, balanceKobo, unread, isAdmin, canPropose
       title: "Account",
       items: [
         { href: "/profile", label: "Profile & invites", icon: User },
-        { href: "/settings", label: "Settings", icon: Settings, hint: "Bank account, interests, privacy" },
+        { href: "/settings", label: "Settings", icon: Settings, hint: "Wallet, interests, privacy" },
         { href: "/notifications", label: "Notifications", icon: Bell, badge: unread },
       ],
     },

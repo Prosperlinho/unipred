@@ -1,13 +1,11 @@
 "use client";
 
 import { ArrowDownToLine, ArrowUpFromLine, Loader2 } from "lucide-react";
-import Link from "next/link";
 import { useState, useTransition } from "react";
 import { requestWithdrawal, startDeposit } from "@/app/actions/wallet";
 import { FormMessage, inputCls } from "@/components/forms";
 import { useUI } from "@/context/UIContext";
 import { formatMoney, usdToKobo, koboToUsd } from "@/lib/format";
-import type { PayoutAccount } from "@/lib/types";
 import { validatePayoutAddress } from "@/lib/address";
 import { passkeyAddress } from "@/lib/passkeyWallet";
 
@@ -94,16 +92,13 @@ export function DepositForm({ minKobo }: { minKobo: number }) {
 export function WithdrawForm({
   minKobo,
   balanceKobo,
-  account,
   savedWalletAddress,
 }: {
   minKobo: number;
   balanceKobo: number;
-  account: PayoutAccount | null;
   savedWalletAddress: string | null;
 }) {
   const { toast } = useUI();
-  const [destination, setDestination] = useState<"wallet" | "bank">("wallet");
   const [address, setAddress] = useState(savedWalletAddress ?? "");
   const [amount, setAmount] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -116,11 +111,9 @@ export function WithdrawForm({
       ? "More than your balance"
       : kobo > 0 && kobo < minKobo
         ? `Minimum ${formatMoney(minKobo)}`
-        : destination === "wallet" && !checked?.ok
+        : !checked?.ok
           ? "Enter a valid wallet address"
-          : destination === "bank" && !account
-            ? "Add a bank account first"
-            : null;
+          : null;
 
   const useMyWallet = () => {
     const mine = savedWalletAddress ?? passkeyAddress();
@@ -131,39 +124,17 @@ export function WithdrawForm({
   const submit = () => {
     setError(null);
     startTransition(async () => {
-      const res =
-        destination === "wallet" && checked?.ok
-          ? await requestWithdrawal(kobo, { type: "wallet", address: checked.address })
-          : await requestWithdrawal(kobo, { type: "bank" });
+      if (!checked?.ok) return setError("Enter a valid wallet address");
+      const res = await requestWithdrawal(kobo, { type: "wallet", address: checked.address });
       if (!res.ok) return setError(res.error);
       setAmount("");
-      toast(
-        destination === "wallet"
-          ? "Withdrawal requested. Testnet USDC will be sent to that wallet after review."
-          : "Withdrawal requested. We'll send it to your bank after review.",
-      );
+      toast("Withdrawal requested. Testnet USDC will be sent to that wallet after review.");
     });
   };
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Withdraw destination">
-        {(["wallet", "bank"] as const).map((d) => (
-          <button
-            key={d}
-            type="button"
-            role="tab"
-            aria-selected={destination === d}
-            onClick={() => setDestination(d)}
-            className={`rounded-xl border px-3 py-2.5 text-sm font-bold ${destination === d ? "border-brand bg-brand text-black" : "border-line bg-bg text-white"}`}
-          >
-            {d === "wallet" ? "Wallet address" : "Bank"}
-          </button>
-        ))}
-      </div>
-
-      {destination === "wallet" ? (
-        <div className="space-y-2">
+      <div className="space-y-2">
           <label htmlFor="withdraw-address" className="block text-xs font-semibold text-white">
             Send USDC to this wallet address
           </label>
@@ -188,22 +159,6 @@ export function WithdrawForm({
             Testnet USDC only, no real value yet. Check the address carefully. A wrong address cannot be reversed.
           </p>
         </div>
-      ) : account ? (
-        <div className="rounded-xl bg-bg px-3 py-2 text-xs">
-          <p className="text-muted">Paying out to</p>
-          <p className="font-semibold text-white">
-            {account.account_name} · {account.bank_name} ••{account.account_number.slice(-4)}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-2 text-sm">
-          <p className="text-muted">Add the bank account you want to be paid into first.</p>
-          <Link href="/settings#payout" className="inline-block rounded-xl border border-line px-4 py-2 font-semibold text-white hover:bg-card-2">
-            Add payout account
-          </Link>
-        </div>
-      )}
-
       <label htmlFor="withdraw-amount" className="block text-xs font-semibold text-white">
         Amount to withdraw (testnet USDC)
       </label>

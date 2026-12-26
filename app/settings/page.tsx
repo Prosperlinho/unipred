@@ -5,12 +5,9 @@ import { Container } from "@/components/Container";
 import { PasswordForm } from "@/components/PasswordForm";
 import { requireViewer } from "@/lib/auth";
 import { getActiveSchools, getSchools } from "@/lib/data";
-import { paystack, type Bank } from "@/lib/paystack";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import type { PayoutAccount } from "@/lib/types";
-import { isValidFullName } from "@/lib/identity";
-import { LeaderboardToggle, PayoutForm, ProfileForm, SetFullNameForm, WhatsAppLinkForm } from "./SettingsForms";
+import { LeaderboardToggle, ProfileForm, WhatsAppLinkForm } from "./SettingsForms";
 import { AlertsCard } from "@/components/AppAlerts";
 import { AirdropWalletCard } from "./AirdropWalletCard";
 
@@ -26,27 +23,13 @@ function Section({ id, title, subtitle, children }: { id: string; title: string;
   );
 }
 
-async function loadBanks(): Promise<{ banks: Bank[]; error: string | null }> {
-  try {
-    return { banks: await paystack.listBanks(), error: null };
-  } catch (e) {
-    return { banks: [], error: e instanceof Error ? e.message : "Couldn't load the bank list." };
-  }
-}
-
 export default async function SettingsPage() {
   const viewer = await requireViewer("/settings");
   const supabase = await createClient();
 
-  const [allSchools, activeSchools, { data: account }, bankList, { data: whatsappLink }, walletRow] = await Promise.all([
+  const [allSchools, activeSchools, { data: whatsappLink }, walletRow] = await Promise.all([
     getSchools(),
     getActiveSchools(),
-    supabase
-      .from("payout_accounts")
-      .select("bank_code, bank_name, account_number, account_name")
-      .eq("user_id", viewer.id)
-      .maybeSingle<PayoutAccount>(),
-    loadBanks(),
     // Null until migration 0035 is applied; the section still renders.
     createAdminClient().from("whatsapp_links").select("phone").eq("user_id", viewer.id).maybeSingle(),
     // Null until migrations 0042/0043 are applied; the section still renders.
@@ -72,14 +55,6 @@ export default async function SettingsPage() {
               ...allSchools.filter((sc) => sc.id === viewer.profile.school_id && sc.active === false),
             ]}
           />
-        </Section>
-
-        <Section id="payout" title="Payout bank account" subtitle="Must be in your own name.">
-          {isValidFullName(viewer.profile.full_name ?? "") ? (
-            <PayoutForm banks={bankList.banks} current={account ?? null} banksError={bankList.error} />
-          ) : (
-            <SetFullNameForm />
-          )}
         </Section>
 
         <Section id="airdrop" title="Wallet" subtitle="Your payout address.">

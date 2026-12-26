@@ -312,6 +312,7 @@ export async function payWeeklyPrizes(weekStart: string): Promise<ActionResult<s
 }
 
 const BANNER_PLACEMENTS = ["home", "markets", "leaderboard"] as const;
+const SPONSOR_PLACEMENT_IDS = ["home", "markets", "leaderboard", "wallet", "portfolio", "market_detail", "login", "signup"] as const;
 
 function httpsUrlOrNull(v: FormDataEntryValue | null): string | null | undefined {
   const t = String(v ?? "").trim();
@@ -368,6 +369,17 @@ export async function createBanner(fd: FormData): Promise<ActionResult> {
     starts_at: startsAt ? new Date(`${startsAt}T00:00:00+01:00`).toISOString() : null,
     ends_at: endsAt ? new Date(`${endsAt}T23:59:59+01:00`).toISOString() : null,
   });
+  if (error) return { ok: false, error: friendlyError(error.message) };
+  revalidatePath("/", "layout");
+  return { ok: true, value: undefined };
+}
+
+/** Admin: choose which pages show the sponsor bar. */
+export async function setSponsorPlacements(placements: string[]): Promise<ActionResult> {
+  const denied = await assertAdmin();
+  if (denied) return { ok: false, error: denied };
+  const clean = [...new Set(placements.filter((p) => (SPONSOR_PLACEMENT_IDS as readonly string[]).includes(p)))];
+  const { error } = await createAdminClient().from("settings").update({ sponsor_placements: clean }).eq("id", 1);
   if (error) return { ok: false, error: friendlyError(error.message) };
   revalidatePath("/", "layout");
   return { ok: true, value: undefined };

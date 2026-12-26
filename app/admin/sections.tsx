@@ -124,10 +124,11 @@ export async function BannersSection() {
   return guarded("Sponsor banners", async () => {
     const banners = (must(await createAdminClient().from("sponsor_banners").select("*").order("created_at", { ascending: false }).limit(30)) ??
       []) as SponsorBannerRow[];
+    const settings = await getSettings();
     return (
       <section className="space-y-3">
         <SectionHeading title="Sponsor banners" count={banners.length} />
-        <BannerPanel banners={banners} now={getRequestTime()} />
+        <BannerPanel banners={banners} now={getRequestTime()} sponsorPlacements={settings.sponsor_placements} />
       </section>
     );
   });
