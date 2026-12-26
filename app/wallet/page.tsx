@@ -13,6 +13,7 @@ import type { LedgerEntry, Withdrawal } from "@/lib/types";
 import type { P2PStatus } from "@/app/actions/wallet";
 import { Activity } from "./Activity";
 import { PasskeyPanel } from "./PasskeyPanel";
+import { displayUnp, formatUnp, type MyUnp } from "@/lib/unp";
 import { formatTestnetUsdc } from "@/lib/usdc";
 import { WalletActions } from "./WalletActions";
 
@@ -31,7 +32,7 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
   const viewer = await requireViewer("/wallet");
   const sp = await props.searchParams;
   const supabase = await createClient();
-  const [settings, { data: ledger }, { data: withdrawals }, { data: p2p }, usdcStatus, { data: walletProfile }] = await Promise.all([
+  const [settings, { data: ledger }, { data: withdrawals }, { data: p2p }, usdcStatus, { data: walletProfile }, { data: myUnp }] = await Promise.all([
     getSettings(),
     supabase.from("ledger").select("*").eq("user_id", viewer.id).order("created_at", { ascending: false }).limit(150),
     supabase
@@ -43,6 +44,7 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
     supabase.rpc("my_p2p_status"),
     supabase.rpc("my_usdc_status"),
     supabase.from("profiles").select("payout_address, elysium_address").eq("id", viewer.id).maybeSingle(),
+    supabase.rpc("my_unp_points"),
   ]);
   const notice = typeof sp.deposit === "string" ? DEPOSIT_NOTICE[sp.deposit] : undefined;
   const initial = sp.action === "deposit" || sp.action === "withdraw" || sp.action === "send" ? sp.action : null;
@@ -139,7 +141,7 @@ export default async function WalletPage(props: PageProps<"/wallet">) {
           <span className="block font-bold text-white">UNP points</span>
           <span className="block text-xs text-muted">Your testnet profit and activity, and your sponsor pool share.</span>
         </span>
-        <span className="text-sm font-bold text-brand">View</span>
+        <span className="text-sm font-bold text-brand">{myUnp ? formatUnp(displayUnp(myUnp as MyUnp).totalUnp) : "View"}</span>
       </Link>
 
       <PasskeyPanel

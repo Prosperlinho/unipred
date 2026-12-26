@@ -4,7 +4,7 @@ import { Container } from "@/components/Container";
 import { requireViewer } from "@/lib/auth";
 import { formatDate, formatMoney } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
-import { formatShare, formatUnp, type MyUnp } from "@/lib/unp";
+import { displayUnp, formatShare, formatUnp, type MyUnp } from "@/lib/unp";
 
 export const metadata: Metadata = { title: "UNP points · UniPred" };
 
@@ -36,6 +36,7 @@ export default async function UnpPage() {
   ]);
   const setupPending = Boolean(mine.error);
   const me = (mine.data ?? null) as MyUnp | null;
+  const shown = me ? displayUnp(me) : null;
   const rows = ((board.data ?? []) as BoardRow[]).filter((r) => Number(r.total_unp) > 0);
 
   return (
@@ -61,13 +62,15 @@ export default async function UnpPage() {
             {me.status === "final" ? "Final UNP" : "Estimated UNP so far"}
           </p>
           <p className="relative mt-1 text-[40px] font-black leading-none tabular-nums text-white">
-            {formatUnp(me.total_unp)}
+            {formatUnp(shown?.totalUnp ?? 0)}
           </p>
           <div className="relative mt-3 flex flex-wrap gap-2 text-xs">
-            <span className="rounded-full bg-brand/15 px-2 py-0.5 font-semibold text-brand">
-              {formatShare(me.share_pct)} of all UNP
-            </span>
-            {me.total_unp > 0 && (
+            {me.excluded ? (
+              <span className="rounded-full bg-amber-400/15 px-2 py-0.5 font-semibold text-amber-200">Admin excluded from sponsor pool</span>
+            ) : (
+              <span className="rounded-full bg-brand/15 px-2 py-0.5 font-semibold text-brand">{formatShare(me.share_pct)} of all UNP</span>
+            )}
+            {!me.excluded && me.total_unp > 0 && (
               <span className="rounded-full bg-white/10 px-2 py-0.5 font-semibold text-white">Rank #{me.rank}</span>
             )}
             <span className="rounded-full bg-white/10 px-2 py-0.5 font-semibold text-white">
@@ -78,8 +81,7 @@ export default async function UnpPage() {
           </div>
           {me.excluded && (
             <p className="relative mt-3 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-xs text-amber-100">
-              This account is excluded from UNP: {me.exclude_reason ?? "under review"}. Contact UniPred support if you
-              think this is wrong.
+              Your earned UNP shows above. This account is excluded from the sponsor pool: {me.exclude_reason ?? "under review"}.
             </p>
           )}
           <p className="relative mt-3 text-xs text-muted">
@@ -96,17 +98,17 @@ export default async function UnpPage() {
           <Row
             label="Trading profit"
             detail={`${formatMoney(me.profit_kobo)} realised profit. 1 UNP per $1 profit.`}
-            value={formatUnp(me.profit_unp)}
+            value={formatUnp(shown?.profitUnp ?? 0)}
           />
           <Row
             label="Activity"
             detail={`${me.resolved_markets} resolved market${me.resolved_markets === 1 ? "" : "s"} traded. 25 UNP each.`}
-            value={formatUnp(me.activity_unp)}
+            value={formatUnp(shown?.activityUnp ?? 0)}
           />
           <Row
             label="Earned balance"
             detail={`${formatMoney(me.earned_balance_kobo)} above free funds, capped. Small part on purpose.`}
-            value={formatUnp(me.balance_unp)}
+            value={formatUnp(shown?.balanceUnp ?? 0)}
           />
         </section>
       )}

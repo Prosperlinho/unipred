@@ -64,6 +64,28 @@ export interface MyUnp {
   exclude_reason: string | null;
 }
 
+export function displayUnp(me: MyUnp): UnpBreakdown {
+  if (!me.excluded) {
+    return {
+      earnedBalanceKobo: Number(me.earned_balance_kobo) || 0,
+      profitUnp: Number(me.profit_unp) || 0,
+      activityUnp: Number(me.activity_unp) || 0,
+      balanceUnp: Number(me.balance_unp) || 0,
+      totalUnp: Number(me.total_unp) || 0,
+    };
+  }
+  // Excluded accounts (admin) still earned points on their record; show the
+  // estimate, while share/rank stay out of the sponsor pool.
+  return calculateUnp({
+    profitKobo: Number(me.profit_kobo) || 0,
+    resolvedMarkets: Number(me.resolved_markets) || 0,
+    balanceKobo: Number(me.balance_kobo) || 0,
+    freeFundsKobo: Number(me.free_funds_kobo) || 0,
+    hasTraded: Number(me.resolved_markets) > 0 || Number(me.profit_kobo) !== 0,
+    excluded: false,
+  });
+}
+
 export function formatUnp(n: number): string {
   return `${Math.round(Number(n) || 0).toLocaleString("en-NG")} UNP`;
 }

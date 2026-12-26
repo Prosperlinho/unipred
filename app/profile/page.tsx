@@ -10,6 +10,7 @@ import { requireViewer } from "@/lib/auth";
 import { getSchools, getSettings } from "@/lib/data";
 import { formatMoney, initials } from "@/lib/format";
 import { getOrigin } from "@/lib/origin";
+import { displayUnp, formatUnp, type MyUnp } from "@/lib/unp";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Profile · UniPred" };
@@ -26,7 +27,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 export default async function ProfilePage() {
   const viewer = await requireViewer("/profile");
   const supabase = await createClient();
-  const [schools, trades, proposals, { data: statsData }, origin, settings, { data: bonusRows }] = await Promise.all([
+  const [schools, trades, proposals, { data: statsData }, origin, settings, { data: bonusRows }, { data: myUnp }] = await Promise.all([
     getSchools(),
     supabase.from("trades").select("id", { count: "exact", head: true }).eq("user_id", viewer.id),
     supabase.from("markets").select("id", { count: "exact", head: true }).eq("created_by", viewer.id),
@@ -34,6 +35,7 @@ export default async function ProfilePage() {
     getOrigin(),
     getSettings(),
     supabase.from("ledger").select("amount_kobo").eq("user_id", viewer.id).eq("kind", "referral"),
+    supabase.rpc("my_unp_points"),
   ]);
   const earnedKobo = ((bonusRows ?? []) as Array<{ amount_kobo: number }>).reduce((sum, r) => sum + Number(r.amount_kobo), 0);
   const stats = statsData as ReferralStats | null;
@@ -46,7 +48,7 @@ export default async function ProfilePage() {
   const links = [
     { href: "/wallet", label: "Wallet", detail: formatMoney(viewer.balanceKobo), Icon: Wallet },
     { href: "/portfolio", label: "Portfolio", detail: "Positions & proposals", Icon: Briefcase },
-    { href: "/unp", label: "UNP points", detail: "Testnet record and sponsor pool share", Icon: Gift },
+    { href: "/unp", label: "UNP points", detail: myUnp ? `${formatUnp(displayUnp(myUnp as MyUnp).totalUnp)} estimated` : "Testnet record and sponsor pool share", Icon: Gift },
     { href: "/rooms", label: "Community rooms", detail: "Your crew's own questions", Icon: Users },
     { href: "/notifications", label: "Notifications", detail: "Results, reminders, phone alerts", Icon: Bell },
     { href: "/settings", label: "Settings", detail: "Profile, payout bank, password", Icon: Settings },
