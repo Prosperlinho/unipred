@@ -173,13 +173,13 @@ export default async function BittensorPage({
               </span>
             )}
           </div>
-          <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-white">{result.answer}</p>
-          {result.errors.length > 0 && (
-            <div className="mt-3 rounded-2xl border border-amber-400/30 bg-amber-400/10 p-3 text-xs text-amber-100">
-              {result.errors.map((e) => (
-                <p key={e}>{e}</p>
-              ))}
-            </div>
+          <p className="mt-3 whitespace-pre-line break-words text-sm leading-relaxed text-white [overflow-wrap:anywhere]">
+            {result.answer}
+          </p>
+          {result.fallback && result.errors.length > 0 && (
+            <p className="mt-3 break-words rounded-2xl border border-amber-400/30 bg-amber-400/10 p-3 text-xs text-amber-100 [overflow-wrap:anywhere]">
+              {result.errors[result.errors.length - 1]}
+            </p>
           )}
 
           {result.synth && (
