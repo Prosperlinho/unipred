@@ -96,7 +96,7 @@ function topics(g: GuideInfo): Topic[] {
         <>
           <p>
             <b>New markets:</b> prices move with every trade. Your money buys YES or NO shares at the current price, each
-            winning share pays about $0.07 testnet USDC, and once a market is halfway to closing you can cash out at the live price (for a profit or a loss).
+            winning share pays $100 testnet USDC (at 50%, a share costs $50), and once a market is halfway to closing you can cash out at the live price (for a profit or a loss).
           </p>
           <p className="mt-2">
             <b>Older pool markets:</b> every market is a YES/NO question. your amount goes into the YES side or the NO side. When the result is confirmed,

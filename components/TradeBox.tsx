@@ -211,7 +211,7 @@ export function TradeBox(props: Props) {
             >
               <span className="text-base">
                 {s}
-                {amm && <span className="ml-1.5 tabular-nums">${((s === "YES" ? yesShare : 1 - yesShare) * 100 / 1398.16).toFixed(3)}</span>}
+                {amm && <span className="ml-1.5 tabular-nums">${((s === "YES" ? yesShare : 1 - yesShare) * 100).toFixed(2)}</span>}
               </span>
               <span className="text-xs tabular-nums opacity-80">{formatPct(s === "YES" ? yesShare : 1 - yesShare)} {amm ? "chance" : "of the market"}</span>
             </button>
@@ -284,7 +284,7 @@ export function TradeBox(props: Props) {
               <div className="text-right">
                 <p className="text-[11px] text-muted">If {side} wins</p>
                 <p className={`text-lg font-extrabold tabular-nums ${side === "YES" ? "text-yes" : "text-no"}`}>{formatMoney(ammQuote.payoutKobo)}</p>
-                <p className="text-[11px] tabular-nums text-muted">about $0.07 per share · {formatSignedMoney(ammQuote.profitKobo)}</p>
+                <p className="text-[11px] tabular-nums text-muted">$100 per winning share · {formatSignedMoney(ammQuote.profitKobo)}</p>
               </div>
             </div>
             <p className="mt-2 rounded-lg bg-card px-2.5 py-1.5 text-[11px] text-muted">
@@ -294,10 +294,10 @@ export function TradeBox(props: Props) {
             <div className="mt-2 flex items-center justify-between border-t border-line pt-2 text-xs text-muted">
               <span>{side} price</span>
               <span className="inline-flex items-center gap-1 tabular-nums">
-                ${((side === "YES" ? yesShare : 1 - yesShare) * 100 / 1398.16).toFixed(3)}
+                ${((side === "YES" ? yesShare : 1 - yesShare) * 100).toFixed(2)}
                 <ArrowRight className="size-3" />
                 <span className="font-semibold text-white">
-                  ${((side === "YES" ? ammQuote.probYesAfter : 1 - ammQuote.probYesAfter) * 100 / 1398.16).toFixed(3)}
+                  ${((side === "YES" ? ammQuote.probYesAfter : 1 - ammQuote.probYesAfter) * 100).toFixed(2)}
                 </span>
               </span>
             </div>
@@ -337,7 +337,7 @@ export function TradeBox(props: Props) {
       <p className="flex gap-1.5 text-[11px] leading-relaxed text-muted">
         <Info className="mt-0.5 size-3.5 shrink-0" />
         {amm
-          ? "prices move with every trade · each winning share pays about $0.07 testnet USDC · cash out from halfway, at the live price."
+          ? "prices move with every trade · each winning share pays $100 testnet USDC · cash out from halfway, at the live price."
           : `Estimate only · ${feeBps / 100}% fee on profit · ${props.exitFeeBps / 100}% fee to cash out early.`}
       </p>
 

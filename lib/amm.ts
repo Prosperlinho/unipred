@@ -6,11 +6,11 @@ import type { Outcome, Pools } from "./types";
  * so the quotes shown in the UI match what the database executes.
  *
  * Pools are measured in shares. One YES + one NO share always redeem for
- * SHARE_VALUE_KOBO (N100), so N100 of stake mints one complete set.
+ * SHARE_VALUE_KOBO = $100 testnet USDC at NGN 1,398.16/USD, so $100 mints one complete set. At 50% a share costs $50.
  *   P(YES) = no / (yes + no)
  */
 
-export const SHARE_VALUE_KOBO = 10_000;
+export const SHARE_VALUE_KOBO = 13_981_600; // $100 at 1398.16 NGN/USD
 
 export function probYes(pools: Pools): number {
   const total = pools.pool_yes + pools.pool_no;

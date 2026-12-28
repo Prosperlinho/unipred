@@ -158,7 +158,7 @@ export function CashOutPanel({ marketId, question, stakes, exitFeeBps, closed, a
       </button>
       <p className="text-center text-[11px] text-muted">
         {amm
-          ? "The cash-out value moves with the price. If you think you're right, holding until the result pays about $0.07 testnet USDC per share."
+          ? "The cash-out value moves with the price. If you think you're right, holding until the result pays $100 testnet USDC per share."
           : "Cashing out early always returns less than you put in. If you think you're right, holding until the result can pay more."}
       </p>
 

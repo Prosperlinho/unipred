@@ -17,7 +17,7 @@ export function HouseRules({ feePct, exitFeePct, referralPct, compact = false }:
       items: [
         <>
           <b>New markets</b> use live prices: your money buys YES or NO shares at the current price, prices move with every
-          trade, and each winning share pays <b>about $0.07 testnet USDC</b>.
+          trade, and each winning share pays <b>$100 testnet USDC</b>.
         </>,
         <>
           <b>Older pool markets</b> use pool trading: every trade goes into its YES side or NO side, and when the result is

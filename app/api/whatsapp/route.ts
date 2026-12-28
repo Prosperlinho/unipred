@@ -203,7 +203,7 @@ async function handlePost(req: Request) {
   };
   const yesAfterPct = (m: MarketRow, outcome: string, amountNaira: number) => {
     if (m.engine === "amm" && Number(m.pool_yes) > 0 && Number(m.pool_no) > 0) {
-      const sets = (amountNaira * 100) / 10_000; // ₦100 mints one set, fee ignored for display
+      const sets = (amountNaira * 100) / 13_981_600; // $100 mints one set, fee ignored for display
       const k = Number(m.pool_yes) * Number(m.pool_no);
       const yes = outcome === "YES" ? k / (Number(m.pool_no) + sets) : Number(m.pool_yes) + sets;
       const no = outcome === "YES" ? Number(m.pool_no) + sets : k / (Number(m.pool_yes) + sets);

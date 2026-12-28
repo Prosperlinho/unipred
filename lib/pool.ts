@@ -45,7 +45,7 @@ export const AMM_TRADE_FEE_BPS = 200;
 
 /**
  * What a new trade would pay: pool markets assume trading closed right after it;
- * house-liquidity markets ("amm") quote the shares bought at the live price (₦100 per winning share).
+ * house-liquidity markets ("amm") quote the shares bought at the live price ($100 testnet USDC per winning share).
  */
 export function estimateBet(
   m: Pick<Market, "stake_yes_kobo" | "stake_no_kobo"> & Partial<Pick<Market, "engine" | "pool_yes" | "pool_no">>,
@@ -153,12 +153,12 @@ export function hasHouseLiquidity(m: Partial<Pick<Market, "engine">>): boolean {
   return m.engine === "amm";
 }
 
-/** Price of one share in kobo (₦0-₦100) on a house-liquidity market: the probability × ₦100. */
+/** Price of one share in kobo on a house-liquidity market: probability x $100 share value. */
 export function sharePriceKobo(m: Pick<Market, "pool_yes" | "pool_no">, outcome: Outcome): number {
   const y = Number(m.pool_yes);
   const n = Number(m.pool_no);
   const pYes = y + n > 0 ? n / (y + n) : 0.5;
-  return Math.round((outcome === "YES" ? pYes : 1 - pYes) * 10_000);
+  return Math.round((outcome === "YES" ? pYes : 1 - pYes) * SHARE_VALUE_KOBO);
 }
 
 export interface PositionValue {
@@ -168,7 +168,7 @@ export interface PositionValue {
   valueKobo: number;
   /** valueKobo - what's still at stake. */
   pnlKobo: number;
-  /** ₦100 per share if this side wins. */
+  /** $100 testnet USDC per share if this side wins. */
   ifWinsKobo: number;
 }
 
