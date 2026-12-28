@@ -35,7 +35,12 @@ export function subnetStatus(): SubnetStatus {
 
 async function fetchJson(url: string, init: RequestInit, timeoutMs = 20000): Promise<unknown> {
   const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
-  if (!res.ok) throw new Error(`${url} returned ${res.status}`);
+  if (!res.ok) {
+    const body = (await res.text().catch(() => ""))
+      .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [hidden]")
+      .slice(0, 300);
+    throw new Error(`${new URL(url).host} returned ${res.status}${body ? `: ${body}` : ""}`);
+  }
   return res.json();
 }
 
@@ -166,6 +171,8 @@ export interface ResearchResult {
   answer: string;
   sources: ResearchSource[];
   synth: SynthForecast | null;
+  /** Exact provider errors, so a configured-but-failing subnet is visible. */
+  errors: string[];
 }
 
 const SYSTEM =
@@ -173,29 +180,34 @@ const SYSTEM =
   "Never use betting words (stake, odds, winnings, wager). Be plain and short. Never invent facts, dates or numbers; " +
   "use only the sources given and say when they are thin.";
 
-function fallbackAnswer(mode: ResearchMode, query: string, sources: ResearchSource[]): string {
+function fallbackAnswer(mode: ResearchMode, query: string, sources: ResearchSource[], error?: string): string {
+  const why = error ? `Subnet error: ${error}` : null;
   if (mode === "draft") {
     return [
       `Draft market from your topic: "Will ${query.replace(/\?+$/, "")} happen?"`,
       "Set the exact YES condition and the official source that settles it before proposing.",
-      "Fallback: no Bittensor key is configured yet, so this draft was not written by a subnet model.",
+      why ?? "Fallback: no Bittensor key is configured yet, so this draft was not written by a subnet model.",
     ].join("\n");
   }
   if (mode === "verify") {
     return sources.length
       ? "Sources found below. Read them before trusting the headline."
-      : "Fallback: headline verification needs a Desearch (SN22) key. No sources were fetched, so nothing here is verified yet.";
+      : why ?? "Fallback: headline verification needs a Desearch (SN22) key. No sources were fetched, so nothing here is verified yet.";
   }
-  return "Fallback: chance explanation needs a Chutes (SN64) key. The chance percent is the market's current YES price: higher percent means traders think YES is more likely. It is not a guarantee.";
+  return (why ? why + " " : "") + "Fallback: chance explanation needs a working Chutes (SN64) key. The chance percent is the market's current YES price: higher percent means traders think YES is more likely. It is not a guarantee.";
 }
 
 export async function runResearch(mode: ResearchMode, query: string): Promise<ResearchResult> {
   const used: string[] = [];
+  const errors: string[] = [];
+  const note = (label: string, e: unknown) =>
+    errors.push(`${label}: ${e instanceof Error ? e.message : String(e)}`);
   let sources: ResearchSource[] = [];
   try {
     sources = await desearchSearch(query);
     if (sources.length) used.push("Desearch SN22");
-  } catch {
+  } catch (e) {
+    note("Desearch SN22", e);
     sources = [];
   }
 
@@ -205,7 +217,8 @@ export async function runResearch(mode: ResearchMode, query: string): Promise<Re
     try {
       synth = await synthForecast(asset);
       if (synth) used.push("Synth SN50");
-    } catch {
+    } catch (e) {
+      note("Synth SN50", e);
       synth = null;
     }
   }
@@ -227,7 +240,9 @@ export async function runResearch(mode: ResearchMode, query: string): Promise<Re
   try {
     answer = await chutesComplete(SYSTEM, prompts[mode]);
     if (answer) used.push("Chutes SN64");
-  } catch {
+    else if (process.env.CHUTES_API_KEY) errors.push("Chutes SN64: empty response from model");
+  } catch (e) {
+    note("Chutes SN64", e);
     answer = null;
   }
 
@@ -236,8 +251,9 @@ export async function runResearch(mode: ResearchMode, query: string): Promise<Re
     query,
     usedSubnets: used,
     fallback: !answer,
-    answer: answer ?? fallbackAnswer(mode, query, sources),
+    answer: answer ?? fallbackAnswer(mode, query, sources, errors[errors.length - 1]),
     sources,
     synth,
+    errors,
   };
 }
