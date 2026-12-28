@@ -3,14 +3,17 @@ import "server-only";
 /**
  * Bittensor research layer for UniPred (new work, 2026-12-27).
  *
- * Three subnets, each optional and key-gated on the server:
+ * Taoswap's free, no-key Bittensor API always provides live SN64 subnet
+ * data (identity, alpha price, latest trade and daily candle) as proof.
+ * Three key-gated subnet services sit beside it:
  *  - Desearch (SN22): web search for headline verification.
  *  - Chutes (SN64): OpenAI-compatible inference for drafting/explaining.
  *  - Synth (SN50): probabilistic price forecasts for crypto markets.
  *
- * Without keys every function returns a clearly labelled fallback instead of
- * pretending a subnet answered. Market structure (AMM, YES/NO, UNP) is
- * untouched; this layer only researches and explains.
+ * Taoswap data is not Chutes inference. When inference is unavailable the
+ * research answer remains a clearly labelled fallback instead of pretending
+ * a model answered. Market structure (AMM, YES/NO, UNP) is untouched; this
+ * layer only researches and explains.
  */
 
 export interface ResearchSource {
@@ -20,6 +23,8 @@ export interface ResearchSource {
 }
 
 export interface SubnetStatus {
+  /** Free Taoswap Bittensor data; no key or account needed. */
+  taoswap: true;
   desearch: boolean;
   chutes: boolean;
   synth: boolean;
@@ -27,6 +32,7 @@ export interface SubnetStatus {
 
 export function subnetStatus(): SubnetStatus {
   return {
+    taoswap: true,
     desearch: Boolean(process.env.DESEARCH_API_KEY),
     chutes: Boolean(process.env.CHUTES_API_KEY),
     synth: Boolean(process.env.SYNTH_API_KEY),
@@ -50,6 +56,112 @@ function asRecord(v: unknown): Record<string, unknown> {
 
 function str(v: unknown): string {
   return typeof v === "string" ? v : "";
+}
+
+export interface TaoswapProof {
+  source: "Taoswap Bittensor API";
+  /** This is live subnet data, not Chutes model inference. */
+  kind: "live-subnet-data";
+  fetchedAt: string;
+  subnet: {
+    netuid: 64;
+    name: string;
+    description: string;
+    alphaPriceTao: number;
+    priceChange24hPercent: number | null;
+    marketCapTao: number | null;
+    emissionPercent: number | null;
+    holders: number | null;
+    activeMiners: number | null;
+    volume24hTao: number | null;
+  };
+  latestTrade: {
+    timestamp: string;
+    side: string;
+    tao: number | null;
+    alpha: number | null;
+    block: number | null;
+  } | null;
+  dailyCandle: {
+    time: number;
+    closeTaoPerAlpha: number;
+    volumeTao: number | null;
+  } | null;
+  endpoints: string[];
+}
+
+const TAOSWAP_ENDPOINTS = [
+  "https://api.taoswap.org/v2/subnets/64/?omit=neurons,conviction,hyperparameters",
+  "https://api.taoswap.org/trades/?netuid=64&page_size=1",
+  "https://api.taoswap.org/subnet-price-history/?netuid=64&resolution=D&limit=2",
+] as const;
+
+function numOrNull(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+/**
+ * Live SN64 (Chutes subnet) data from Taoswap's free, no-key API.
+ * Verified against the public API before shipping. This proves live
+ * Bittensor subnet data is flowing; it does not run Chutes inference.
+ */
+export async function fetchTaoswapProof(): Promise<TaoswapProof> {
+  const init: RequestInit = {
+    headers: { Accept: "application/json", "User-Agent": "unipred-bittensor-research/1.0" },
+    cache: "no-store",
+  };
+  const [subnetRaw, tradesRaw, candlesRaw] = await Promise.all([
+    fetchJson(TAOSWAP_ENDPOINTS[0], init, 10000),
+    fetchJson(TAOSWAP_ENDPOINTS[1], init, 10000),
+    fetchJson(TAOSWAP_ENDPOINTS[2], init, 10000),
+  ]);
+  const subnet = asRecord(subnetRaw);
+  const identity = asRecord(subnet.identity);
+  const alphaPriceTao = numOrNull(subnet.price);
+  if (subnet.id !== 64 || !str(subnet.name) || alphaPriceTao === null) {
+    throw new Error("Taoswap returned unexpected SN64 subnet data");
+  }
+  const tradeRows = Array.isArray(asRecord(tradesRaw).results)
+    ? (asRecord(tradesRaw).results as unknown[])
+    : [];
+  const trade = asRecord(tradeRows[0]);
+  const candleRows = Array.isArray(asRecord(candlesRaw).results)
+    ? (asRecord(candlesRaw).results as unknown[])
+    : [];
+  const candle = asRecord(candleRows[candleRows.length - 1]);
+  const candleClose = numOrNull(candle.close);
+  const candleTime = numOrNull(candle.time);
+  return {
+    source: "Taoswap Bittensor API",
+    kind: "live-subnet-data",
+    fetchedAt: new Date().toISOString(),
+    subnet: {
+      netuid: 64,
+      name: str(subnet.name),
+      description: str(identity.description),
+      alphaPriceTao,
+      priceChange24hPercent: numOrNull(subnet.price_evolution_h_24),
+      marketCapTao: numOrNull(subnet.market_cap),
+      emissionPercent: numOrNull(subnet.emission_percent),
+      holders: numOrNull(subnet.holders_count),
+      activeMiners: numOrNull(subnet.active_miners),
+      volume24hTao: numOrNull(subnet.volume_24h),
+    },
+    latestTrade: str(trade.timestamp)
+      ? {
+          timestamp: str(trade.timestamp),
+          side: str(trade.side) || "trade",
+          tao: numOrNull(trade.tao_rao) === null ? null : Number(trade.tao_rao) / 1e9,
+          alpha: numOrNull(trade.alpha) === null ? null : Number(trade.alpha) / 1e9,
+          block: numOrNull(trade.block),
+        }
+      : null,
+    dailyCandle:
+      candleClose !== null && candleTime !== null
+        ? { time: candleTime, closeTaoPerAlpha: candleClose, volumeTao: numOrNull(candle.volume) }
+        : null,
+    endpoints: [...TAOSWAP_ENDPOINTS],
+  };
 }
 
 /** Desearch SN22 web search. Returns [] when no key is configured. */
@@ -165,12 +277,14 @@ export type ResearchMode = "draft" | "verify" | "explain";
 export interface ResearchResult {
   mode: ResearchMode;
   query: string;
-  /** Which subnets actually answered. Empty means labelled fallback. */
+  /** What actually answered, including Taoswap live data. Written-answer fallback is separate. */
   usedSubnets: string[];
   fallback: boolean;
   answer: string;
   sources: ResearchSource[];
   synth: SynthForecast | null;
+  /** Live SN64 data from Taoswap; separate from Chutes inference. */
+  taoswap: TaoswapProof | null;
   /** Exact provider errors, so a configured-but-failing subnet is visible. */
   errors: string[];
 }
@@ -186,7 +300,7 @@ function fallbackAnswer(mode: ResearchMode, query: string, sources: ResearchSour
     return [
       `Draft market from your topic: "Will ${query.replace(/\?+$/, "")} happen?"`,
       "Set the exact YES condition and the official source that settles it before proposing.",
-      why ?? "Fallback: no Bittensor key is configured yet, so this draft was not written by a subnet model.",
+      why ?? "Fallback: this draft was not written by a subnet model. Live Taoswap SN64 data is shown separately and is not inference.",
     ].join("\n");
   }
   if (mode === "verify") {
@@ -194,7 +308,7 @@ function fallbackAnswer(mode: ResearchMode, query: string, sources: ResearchSour
       ? "Sources found below. Read them before trusting the headline."
       : why ?? "Fallback: headline verification needs a Desearch (SN22) key. No sources were fetched, so nothing here is verified yet.";
   }
-  return (why ? why + " " : "") + "Fallback: chance explanation needs a working Chutes (SN64) key. The chance percent is the market's current YES price: higher percent means traders think YES is more likely. It is not a guarantee.";
+  return (why ? why + " " : "") + "Fallback: chance explanation needs working Chutes (SN64) inference. Live Taoswap SN64 data is shown separately and is not inference. The chance percent is the market's current YES price: higher percent means traders think YES is more likely. It is not a guarantee.";
 }
 
 export async function runResearch(mode: ResearchMode, query: string): Promise<ResearchResult> {
@@ -202,6 +316,14 @@ export async function runResearch(mode: ResearchMode, query: string): Promise<Re
   const errors: string[] = [];
   const note = (label: string, e: unknown) =>
     errors.push(`${label}: ${e instanceof Error ? e.message : String(e)}`);
+  let taoswap: TaoswapProof | null = null;
+  try {
+    taoswap = await fetchTaoswapProof();
+    used.push("Taoswap live SN64 data");
+  } catch (e) {
+    note("Taoswap live SN64 data", e);
+  }
+
   let sources: ResearchSource[] = [];
   try {
     sources = await desearchSearch(query);
@@ -254,6 +376,7 @@ export async function runResearch(mode: ResearchMode, query: string): Promise<Re
     answer: answer ?? fallbackAnswer(mode, query, sources, errors[errors.length - 1]),
     sources,
     synth,
+    taoswap,
     errors,
   };
 }

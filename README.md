@@ -21,6 +21,10 @@ The research layer sits beside the markets and does not change market
 structure (same AMM, YES/NO and UNP). It helps a trader research before
 trading, at [`/bittensor`](https://unipred.site/bittensor):
 
+- **Taoswap API (live SN64 data)** — free, no-key Bittensor data proving the
+  Chutes subnet is live: identity, alpha price, emission share, holders,
+  active miners, latest trade and daily candle. This is subnet data, not
+  Chutes model inference.
 - **Desearch (SN22)** — web search that verifies a headline against live
   sources before a market is drafted on it.
 - **Chutes (SN64)** — OpenAI-compatible inference that drafts a fair YES/NO
@@ -30,9 +34,10 @@ trading, at [`/bittensor`](https://unipred.site/bittensor):
   range) for BTC, ETH, SOL and gold markets.
 
 Three modes: draft a market, verify a headline, explain the chance. Every
-answer names which subnets actually answered. With no API key configured the
-page shows a clearly labelled fallback instead of pretending a subnet
-replied. Code: `lib/bittensor.ts`, `app/bittensor/page.tsx`,
+answer names what actually answered. The Taoswap SN64 proof is live with no
+key; if Chutes inference cannot answer (for example a zero-balance account)
+the written answer stays a clearly labelled fallback instead of pretending a
+model replied. `GET /api/bittensor` returns the live proof and status. Code: `lib/bittensor.ts`, `app/bittensor/page.tsx`,
 `app/api/bittensor/route.ts`. Setup and costs: `docs/BITTENSOR.md`.
 
 ## Stack
