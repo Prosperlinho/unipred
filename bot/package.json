@@ -11,7 +11,7 @@
   "private": true,
   "scripts": {
     "build": "node --check bot.mjs && node --check auth.mjs && node --check send.mjs && node --check lease.mjs",
-    "start": "node bot.mjs"
+    "start": "node --max-old-space-size=320 bot.mjs"
   },
   "type": "module"
 }

@@ -44,6 +44,14 @@ let sendAttempts = 0;
 let sendFailures = 0;
 const groupMetaCache = new Map(); // jid -> { meta, at }
 const GROUP_META_TTL_MS = 10 * 60 * 1000;
+const GROUP_META_MAX = 50;
+function setGroupMeta(jid, meta) {
+  if (groupMetaCache.has(jid)) groupMetaCache.delete(jid);
+  groupMetaCache.set(jid, { meta, at: Date.now() });
+  while (groupMetaCache.size > GROUP_META_MAX) {
+    groupMetaCache.delete(groupMetaCache.keys().next().value);
+  }
+}
 const startedAt = Date.now();
 // One process = one instance id. Only the lease holder may connect;
 // overlapping Render deploys used to fight over the same pairing
@@ -59,11 +67,62 @@ const queueDepth = new Map();
 const lastReplyAt = new Map();
 const chatQueues = new Map();
 const seenIds = new Set();
+let totalQueued = 0;
+const MAX_TOTAL_QUEUED = 60;
 
 function textOf(msg) {
   const m = msg.message;
-  return (m?.conversation || m?.extendedTextMessage?.text || "").trim();
+  // Cap incoming text: a huge paste must not sit in queues/API calls.
+  return (m?.conversation || m?.extendedTextMessage?.text || "").trim().slice(0, 4000);
 }
+
+// Keep only fields handleMessage/sendReply need, so queued closures
+// do not retain full Baileys messages (media metadata etc).
+function slimMsg(msg) {
+  const ctx = msg.message?.extendedTextMessage?.contextInfo || {};
+  const q = ctx.quotedMessage || null;
+  return {
+    key: {
+      id: msg.key.id, remoteJid: msg.key.remoteJid,
+      participant: msg.key.participant, participantAlt: msg.key.participantAlt,
+      remoteJidAlt: msg.key.remoteJidAlt, fromMe: msg.key.fromMe,
+    },
+    messageTimestamp: msg.messageTimestamp,
+    message: {
+      conversation: msg.message?.conversation?.slice(0, 4000),
+      extendedTextMessage: msg.message?.extendedTextMessage ? {
+        text: msg.message.extendedTextMessage.text?.slice(0, 4000),
+        contextInfo: {
+          mentionedJid: ctx.mentionedJid, participant: ctx.participant,
+          participantAlt: ctx.participantAlt,
+          quotedMessage: q ? {
+            conversation: q.conversation?.slice(0, 1000),
+            extendedTextMessage: q.extendedTextMessage
+              ? { text: q.extendedTextMessage.text?.slice(0, 1000) } : undefined,
+          } : undefined,
+        },
+      } : undefined,
+    },
+  };
+}
+
+function endSocket(sock) {
+  if (!sock) return;
+  try { sock.ev?.removeAllListeners?.(); } catch {}
+  try { sock.end(undefined); } catch {}
+}
+
+// Prune small maps/caches so they cannot grow for process lifetime.
+setInterval(() => {
+  const now = Date.now();
+  for (const [jid, hit] of groupMetaCache) {
+    if (now - hit.at >= GROUP_META_TTL_MS) groupMetaCache.delete(jid);
+  }
+  for (const [phone, at] of lastReplyAt) {
+    if (now - at > 60_000) lastReplyAt.delete(phone);
+  }
+  for (const [k, depth] of queueDepth) if (!depth) queueDepth.delete(k);
+}, 5 * 60 * 1000).unref?.();
 
 function phoneOf(jid) {
   if (!jid || !jid.endsWith("@s.whatsapp.net")) return null;
@@ -103,7 +162,7 @@ function startLeaseHeartbeat() {
         leaseHeld = false;
         connected = false;
         lastStage = "stood-down";
-        try { activeSock?.end(undefined); } catch {}
+        endSocket(activeSock);
         activeSock = null;
         clearInterval(leaseTimer);
         leaseTimer = null;
@@ -160,16 +219,17 @@ async function start() {
   // it. Fall back to the bundled version instead.
   let version;
   try {
+    let versionTimer;
     version = (await Promise.race([
-      fetchLatestBaileysVersion(),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("version fetch timeout")), 5_000)),
+      fetchLatestBaileysVersion().finally(() => clearTimeout(versionTimer)),
+      new Promise((_, reject) => { versionTimer = setTimeout(() => reject(new Error("version fetch timeout")), 5_000); }),
     ])).version;
   } catch (e) {
     console.error(`Baileys version fetch failed (${e.message}), using bundled version.`);
   }
   // One socket at a time: a leftover socket from before a reconnect
   // fights the new one (440 connectionReplaced) and both go silent.
-  try { activeSock?.end(undefined); } catch {}
+  endSocket(activeSock);
   const sock = makeWASocket({
     ...(version ? { version } : {}),
     auth: state,
@@ -199,6 +259,7 @@ async function start() {
     // inside Baileys, itself bounded by defaultQueryTimeoutMs.
     cachedGroupMetadata: async (jid) => {
       const hit = groupMetaCache.get(jid);
+      if (hit && Date.now() - hit.at >= GROUP_META_TTL_MS) groupMetaCache.delete(jid);
       return hit && Date.now() - hit.at < GROUP_META_TTL_MS ? hit.meta : undefined;
     },
   });
@@ -232,7 +293,7 @@ async function start() {
       withTimeout(sock.groupFetchAllParticipating(), 15_000, "group fetch")
         .then((groups) => {
           for (const [jid, meta] of Object.entries(groups || {})) {
-            groupMetaCache.set(jid, { meta, at: Date.now() });
+            setGroupMeta(jid, meta);
           }
           console.log(`group metadata cached: ${groupMetaCache.size} groups`);
         })
@@ -330,12 +391,14 @@ async function start() {
       // Cap per-member backlog. A member whose queue is already deep
       // is spamming or being redelivered; extra messages would only
       // answer late. Drop them instead of queueing ghost replies.
-      if ((queueDepth.get(queueKey) || 0) >= 6) {
+      if (totalQueued >= MAX_TOTAL_QUEUED || (queueDepth.get(queueKey) || 0) >= 6) {
         droppedQueue += 1;
         console.log(`queue full for member, dropping message ${id}`);
         continue;
       }
       queueDepth.set(queueKey, (queueDepth.get(queueKey) || 0) + 1);
+      totalQueued += 1;
+      const slim = slimMsg(msg);
       const enqueuedAt = Date.now();
       // Watchdog: one stuck message must never block this member forever.
       // Baileys sendMessage on a half-open socket can hang with no error,
@@ -349,18 +412,23 @@ async function start() {
           console.log(`dropping queued message ${id}, waited over 45s`);
           return;
         }
+        let watchdog;
         await Promise.race([
-          handleMessage(msg),
-          new Promise((resolve) => setTimeout(() => {
-            console.error(`queue watchdog: message ${id} exceeded 40s, releasing queue`);
-            resolve();
-          }, 26_000)),
+          handleMessage(slim).finally(() => clearTimeout(watchdog)),
+          new Promise((resolve) => {
+            watchdog = setTimeout(() => {
+              console.error(`queue watchdog: message ${id} exceeded 40s, releasing queue`);
+              resolve();
+            }, 26_000);
+          }),
         ]);
       };
       const queued = (chatQueues.get(queueKey) || Promise.resolve()).then(run, run);
       chatQueues.set(queueKey, queued);
       queued.finally(() => {
-        queueDepth.set(queueKey, Math.max(0, (queueDepth.get(queueKey) || 1) - 1));
+        totalQueued = Math.max(0, totalQueued - 1);
+        const depth = Math.max(0, (queueDepth.get(queueKey) || 1) - 1);
+        if (depth) queueDepth.set(queueKey, depth); else queueDepth.delete(queueKey);
         if (chatQueues.get(queueKey) === queued) chatQueues.delete(queueKey);
       });
     }
@@ -436,9 +504,11 @@ async function start() {
           // LID addressing with no participantAlt: resolve via the
           // signal store instead of silently dropping the member.
           try {
+            let lidTimer;
             const pn = await Promise.race([
-              sock.signalRepository?.lidMapping?.getPNForLID(senderJid),
-              new Promise((resolve) => setTimeout(() => resolve(null), 2_000)),
+              Promise.resolve(sock.signalRepository?.lidMapping?.getPNForLID(senderJid))
+                .finally(() => clearTimeout(lidTimer)),
+              new Promise((resolve) => { lidTimer = setTimeout(() => resolve(null), 2_000); }),
             ]);
             phone = phoneOf(pn);
           } catch {}
@@ -526,6 +596,14 @@ http
         queues: chatQueues.size,
         lastStage, lastSendError, sendAttempts, sendFailures,
         groupMetaCached: groupMetaCache.size,
+        memory: (() => { const m = process.memoryUsage(); return {
+          rssMb: Math.round(m.rss / 1048576),
+          heapUsedMb: Math.round(m.heapUsed / 1048576),
+          heapTotalMb: Math.round(m.heapTotal / 1048576),
+          externalMb: Math.round(m.external / 1048576),
+        }; })(),
+        cacheSizes: { seenIds: seenIds.size, lastReplyAt: lastReplyAt.size,
+          queueDepth: queueDepth.size, totalQueued },
         lease: lease ? lease.stats() : null,
         droppedStale, droppedQueue,
         lastApiMs, lastApiStatus, lastSendMs,
@@ -578,11 +656,12 @@ if (SECRET) startWithRetry();
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.on(signal, async () => {
     console.log(`${signal} received, releasing lease and exiting`);
-    try { activeSock?.end(undefined); } catch {}
+    endSocket(activeSock);
     try {
+      let releaseTimer;
       await Promise.race([
-        lease?.release(),
-        new Promise((r) => setTimeout(r, 2_000)),
+        Promise.resolve(lease?.release()).finally(() => clearTimeout(releaseTimer)),
+        new Promise((r) => { releaseTimer = setTimeout(r, 2_000); }),
       ]);
     } catch {}
     process.exit(0);
@@ -598,7 +677,9 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
 // awake uses ~730 of the 750 free instance hours/month.
 const SELF_URL = process.env.RENDER_EXTERNAL_URL;
 const keepAlive = () => {
-  if (SELF_URL) fetch(SELF_URL).catch((e) => console.error("keep-alive ping failed:", e.message));
+  if (SELF_URL) fetch(SELF_URL, { signal: AbortSignal.timeout(10_000) })
+    .then((r) => r.body?.cancel())
+    .catch((e) => console.error("keep-alive ping failed:", e.message));
   // Keep the Vercel function warm too. A cold route import was adding
   // seconds to the first reply after a quiet spell.
   if (SECRET) fetch(API, {
@@ -606,7 +687,7 @@ const keepAlive = () => {
     headers: { "content-type": "application/json", "x-bot-secret": SECRET },
     body: JSON.stringify({ warm: true }),
     signal: AbortSignal.timeout(15_000),
-  }).catch(() => {});
+  }).then((r) => r.body?.cancel()).catch(() => {});
 };
 keepAlive();
 setInterval(keepAlive, 4 * 60 * 1000);

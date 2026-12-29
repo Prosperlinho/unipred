@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     buildCommand: npm install
-    startCommand: npm start
+    startCommand: node --max-old-space-size=320 bot.mjs
     # Website pushes must not redeploy (and kill) the bot mid-reply.
     # Deploy bot changes manually from the Render dashboard.
     autoDeployTrigger: off

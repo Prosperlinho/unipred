@@ -67,6 +67,29 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
   }
 
   const cache = new Map(); // rowKey -> decrypted value | null (known absent)
+  // LRU cap (Render 512MB): signal sessions accumulate for every
+  // participant/device ever seen and previously never evicted, which
+  // OOM-restarted the bot 2026-12-30. Creds pinned; evicted rows are
+  // refetched on miss in readRows below.
+  const CACHE_MAX = 500;
+  const PINNED = new Set(["creds"]);
+  function cacheGet(k) {
+    if (!cache.has(k)) return undefined;
+    const v = cache.get(k);
+    cache.delete(k); cache.set(k, v); // touch: most-recently-used
+    return v;
+  }
+  function cacheSet(k, v) {
+    if (cache.has(k)) cache.delete(k);
+    cache.set(k, v);
+    while (cache.size > CACHE_MAX) {
+      let evicted = false;
+      for (const oldest of cache.keys()) {
+        if (!PINNED.has(oldest)) { cache.delete(oldest); evicted = true; break; }
+      }
+      if (!evicted) break;
+    }
+  }
 
   async function readRows(rowKeys) {
     const missing = rowKeys.filter((k) => !cache.has(k));
@@ -80,15 +103,15 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
         ({ entries } = await call({ action: "get", keys: missing }, { attempts: 1, timeoutMs: 1_500 }));
       } catch (e) {
         console.error("auth read failed, treating as absent:", e.message);
-        return rowKeys.map((k) => cache.get(k) ?? null);
+        return rowKeys.map((k) => cacheGet(k) ?? null);
       }
       for (const k of missing) {
         const stored = entries?.[k];
-        try { cache.set(k, stored ? decrypt(stored) : null); }
-        catch { cache.set(k, null); }
+        try { cacheSet(k, stored ? decrypt(stored) : null); }
+        catch { cacheSet(k, null); }
       }
     }
-    return rowKeys.map((k) => cache.get(k));
+    return rowKeys.map((k) => cacheGet(k));
   }
 
   // Writes are coalesced and serialised. Baileys fires keys.set for
@@ -149,7 +172,7 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
   function writeRows(entries, waitMs = 0) {
     const encrypted = {};
     for (const [k, v] of Object.entries(entries)) {
-      cache.set(k, v);
+      cacheSet(k, v);
       encrypted[k] = v === null ? null : encrypt(v);
     }
     Object.assign(pendingEntries, encrypted);
@@ -158,9 +181,10 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
     // Creds writes flush at once; session writes batch for 200ms.
     flushTimer = setTimeout(flushPending, waitMs > 0 ? 0 : 200);
     if (!waitMs) return Promise.resolve();
+    let timer;
     return Promise.race([
-      landed,
-      new Promise((resolve) => setTimeout(resolve, waitMs)),
+      landed.finally(() => clearTimeout(timer)),
+      new Promise((resolve) => { timer = setTimeout(resolve, waitMs); }),
     ]);
   }
 
@@ -173,7 +197,7 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
   try {
     const { entries } = await call({ action: "list" });
     for (const [k, stored] of Object.entries(entries || {})) {
-      try { cache.set(k, decrypt(stored)); } catch { cache.set(k, null); }
+      try { cacheSet(k, decrypt(stored)); } catch { cacheSet(k, null); }
     }
     console.log(`Pairing store preloaded ${cache.size} rows.`);
   } catch (e) {
@@ -230,6 +254,7 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
     },
     stats: () => ({
       cachedRows: cache.size,
+      cacheMax: CACHE_MAX,
       pendingWrites: Object.keys(pendingEntries).length,
       writesFlushed,
       lastWriteMs,
@@ -242,9 +267,12 @@ export async function useRemoteAuthState({ apiUrl, secret, fetchImpl = fetch }) 
     },
     // Resolves when every queued auth write has landed, capped at 10s
     // so a stuck write can never block a restart forever.
-    flush: () => Promise.race([
-      flushPending(),
-      new Promise((resolve) => setTimeout(resolve, 10_000)),
-    ]),
+    flush: () => {
+      let timer;
+      return Promise.race([
+        flushPending().finally(() => clearTimeout(timer)),
+        new Promise((resolve) => { timer = setTimeout(resolve, 10_000); }),
+      ]);
+    },
   };
 }
