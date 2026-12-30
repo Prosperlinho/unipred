@@ -1,6 +1,6 @@
 # UniPred — Agent Handoff & Change Log
 
-**Last updated:** 2026-12-12
+**Last updated:** 2026-12-30
 **Repo:** https://github.com/Prosperlinho/unipred
 **Live:** https://unipred.site
 **Branch:** `main`
@@ -19,11 +19,21 @@
 - **Two AI entry points:** the daily news scan, and Admin → AI news → **Draft from one story** (up to 3 drafts from one headline, article text or public link).
 - **Never read, print, or commit `.env.local`.** It contains service-role and payment keys.
 
+
+### Current state addendum (2026-12-30)
+
+- Latest migration `0047_dollar_share_value.sql`; migrations through 0047 verified applied.
+- Google sign-in enabled with email fallback. UNP live at `/unp`: profit, resolved main-market activity, and earned-balance components; not money, not 1:1 USDC, share of first sponsor-funded pool (unfunded).
+- WhatsApp bot live in Kingsmen on Render (spare number, main untouched), reply/tag trading for registered linked accounts, balance DM-only. Bot memory caps/pruning pushed in `f989ca4`; Render Manual Deploy is manual, one tap only.
+- Elysium testnet chain 99801 contracts deployed: UniPredMarkets `0x0e013479bf3B69ae03E3290D9D67D62BFb2632De`, SponsorPrizePool `0xf7a66De0189F1D418dc3FdC60f352Aee15DC5C89`. Panel hidden until `NEXT_PUBLIC_ONCHAIN=1`. See `docs/ONCHAIN.md`.
+- No real funds yet, no relayer/treasury signer, real Paystack naira to real USDC not built. Do not present testnet figures as real money/revenue.
+- Bittensor research layer at `/bittensor`; Chutes inference may label fallback when account balance is $0, Taoswap SN64 data is network data not inference.
+
 ---
 
 ## 1. What the platform is
 
-UniPred is a campus prediction-market app (AE-FUNAI first, with general/all-university markets). Members buy YES/NO positions with Campus Points, propose markets, cash out, climb a weekly leaderboard, join rooms, earn task/streak rewards, and receive push notifications. Admins review proposals, manage markets, money settings, sponsors and an AI news queue.
+UniPred is a campus prediction-market app (AE-FUNAI first, with general/all-university markets). Members buy YES/NO positions with testnet USDC (internal ledger kobo; winning share $100 testnet USDC, price = chance x $100), propose markets, cash out, climb a weekly leaderboard, join rooms, earn task/streak rewards, and receive push notifications. Admins review proposals, manage markets, money settings, sponsors and an AI news queue.
 
 | Area | Technology |
 |---|---|
@@ -130,7 +140,7 @@ Full history: `git log --oneline`.
 
 ### Migrations
 
-`supabase/migrations/0001_init.sql` through `0034_ai_market_drafts.sql`, applied in numeric order. The AI feature is migration `0034`.
+`supabase/migrations/0001_init.sql` through `0047_dollar_share_value.sql`, applied in numeric order.
 
 ---
 

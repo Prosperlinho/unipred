@@ -28,7 +28,7 @@ One file, no external dependencies, Solidity 0.8.24:
   - `sell(id, side, shares, minNet)` — cash out at the live price (quadratic
     complete-set burn, same math as `sell_shares`).
   - `resolve(id, outcome)` — owner only, only after close time.
-  - `claim(id)` — winning share pays exactly **1 USDC** (shares are 6dp like USDC).
+  - `claim(id)` — winning onchain share pays exactly **1 mock USDC** (shares are 6dp like USDC). This differs from the live site testnet model since migration 0047, where a winning share pays **$100 testnet USDC** and price = chance x $100; align contract share value before any mainnet/sponsor launch.
   - `withdrawResidual(id, to)` — owner reclaims leftover house liquidity only
     after reserving every outstanding winning share; winners always claim in full.
   - Quotes: `quoteBuy`, `quoteSell`, `priceYesBps`. Reentrancy-guarded.
@@ -39,7 +39,7 @@ One file, no external dependencies, Solidity 0.8.24:
 - **`MockUSDC`** — testnet-only 6dp USDC with open `faucet()`. Never mainnet.
 
 Tests: `contracts/test/UniPredMarkets.test.js` — 12 passing (seed 50/50,
-buy/sell/cash-out profit, resolve/claim 1 USDC, residual-after-reserve,
+buy/sell/cash-out profit, resolve/claim 1 mock USDC, residual-after-reserve,
 unauthorized, slippage/min/closed/oversell/early-resolve edges, solvency,
 prize pool top-5 + limits, mock USDC).
 

@@ -11,12 +11,12 @@ About 20 minutes. You need a Supabase account and a Paystack account. Both are f
    3. `supabase/migrations/0003_all_universities.sql` (all 330 NUC-approved universities)
    4. `supabase/migrations/0004_templates_autoapprove_referrals.sql` (rule template, auto-approval, naira wording, referrals)
    5. `supabase/migrations/0005_pool_betting.sql` (pool trading: UniPred never risks its own money)
-   6. Every later migration in order (`0006` … `0034_ai_market_drafts.sql`), or paste the ones you need. `0034` adds the AI news-draft queue.
+   6. Every later migration in order (`0006` … `0047_dollar_share_value.sql`) in order. Later migrations add WhatsApp bot/rooms (0035-0040), UNP (0041, 0044), testnet USDC display (0042), payout address/withdrawals (0043, 0045), sponsor placements (0046), and $100 winning share (0047).
    7. *(optional)* `supabase/optional_starter_markets.sql`: opens 6 sample markets. Change `v_school` at the top to your launch university first.
 3. Open **Authentication → URL Configuration**:
    - **Site URL**: `https://unipred.site`
    - **Redirect URLs**: add only `https://unipred.site/**` and `http://localhost:3000/**`. Don't add wildcard Vercel addresses like `https://unipred-*.vercel.app/**`: anyone can create a Vercel project with that prefix, and it would be allowed to receive login links
-4. Open **Authentication → Sign In / Providers → Email** and make sure **Confirm email** is on.
+4. Open **Authentication → Sign In / Providers → Email** and make sure **Confirm email** is on. For Google sign-in, enable Google provider with your own OAuth client, Site URL `https://unipred.site`, redirect `https://unipred.site/auth/confirm`; email fallback stays on.
 5. Open **Project Settings → API Keys** (or **API**) and copy:
    - Project URL → `NEXT_PUBLIC_SUPABASE_URL`
    - `anon` / publishable key → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
@@ -136,3 +136,20 @@ form is filled in for them to check and submit.
 - Get Paystack's written approval for this product category on your account.
 - Add identity verification (BVN/NIN) before withdrawals.
 - Then swap `PAYSTACK_SECRET_KEY` to the `sk_live_...` key and set the **Live** webhook URL.
+
+
+## Current product state (2026-12-30)
+
+- User-facing balances are testnet USDC. Internal ledger remains kobo.
+  A winning share pays $100 testnet USDC; price = chance x $100.
+- UNP at `/unp` rewards net realised profit, resolved main-market activity,
+  and earned balance above the free cap. UNP is not money, not 1:1 USDC,
+  and only sets a share of the first sponsor-funded pool (not funded yet).
+- WhatsApp bot runs separately on Render from `bot/`; website pushes must
+  not redeploy it. Deploy bot changes manually, one Manual Deploy only.
+  Balance is DM-only; group trading is by reply/tag for linked accounts.
+- Elysium testnet contracts and SponsorPrizePool are in `docs/ONCHAIN.md`.
+  Onchain panel is hidden until `NEXT_PUBLIC_ONCHAIN=1` in Vercel + redeploy.
+- Nothing is sent onchain yet: no relayer/treasury signer. Wallet withdrawal
+  approval only marks paid for manual sending. Real Paystack naira to real
+  USDC is not built and must not be promised.

@@ -10,4 +10,4 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Project handoff
 
-Before changing this codebase, read `docs/AGENT_HANDOFF.md`. It documents the AI news feature, known environment traps (Windows/OneDrive, `next/font/google` in dev), the deployment runbook, and a do-not-break list.
+Before changing this codebase, read `docs/AGENT_HANDOFF.md` and `docs/ONCHAIN.md`. It documents the AI news feature, known environment traps (Windows/OneDrive, `next/font/google` in dev), the deployment runbook, and a do-not-break list.

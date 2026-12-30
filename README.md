@@ -8,7 +8,21 @@ collect if right. Markets run on an AMM seeded 50/50; prices move with
 trades. UNP points reward realised profit and resolved-market activity and
 decide each trader's share of the first sponsor-funded pool. A WhatsApp bot
 lets a group converse with UniPred and trade by reply or tag. Balances are
-testnet USDC for now; nothing here is real money yet.
+testnet USDC for now; nothing here is real money yet. A winning share pays
+$100 testnet USDC, so price = chance x $100 (50% = $50 YES / $50 NO).
+Sign in with Google or email. UNP is not money and not 1:1 USDC; it sets a
+share of the first sponsor-funded pool, which is not funded yet.
+
+## Onchain and sponsors
+
+Elysium testnet (chain 99801) phase 1 contracts are deployed and verified:
+UniPredMarkets `0x0e013479bf3B69ae03E3290D9D67D62BFb2632De`,
+MockUSDC `0xA228D19c9213cA9994322cDd7Ac2505E76c693a3`, and
+SponsorPrizePool `0xf7a66De0189F1D418dc3FdC60f352Aee15DC5C89`.
+Testnet only, no real funds. The onchain panel stays hidden until
+`NEXT_PUBLIC_ONCHAIN=1` is set in Vercel and the site redeploys.
+Sponsors fund prize pools through SponsorPrizePool so deposits and payouts
+are verifiable onchain. Details: `docs/ONCHAIN.md`.
 
 ## Bittensor research layer (new, 2026-12-27)
 
@@ -42,8 +56,7 @@ model replied. `GET /api/bittensor` returns the live proof and status. Code: `li
 
 ## Stack
 
-Next.js, Supabase (auth, Postgres, row-level security), Paystack for naira
-deposits, Anthropic/Gemini for market drafting and the WhatsApp bot, Elysium
+Next.js, Supabase (auth, Postgres, row-level security), Paystack code for naira deposits (real naira to real USDC is not built), Anthropic/Gemini for market drafting and the WhatsApp bot, Elysium
 testnet contracts for the onchain phase. Deployed on Vercel.
 
 ## Run locally
