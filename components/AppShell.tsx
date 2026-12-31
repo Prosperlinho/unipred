@@ -104,7 +104,7 @@ export async function AppShell({ children }: { children: ReactNode }) {
         </RulesGate>
       )}
       {showWelcome ? <WelcomeGuide /> : <TourHost />}
-      {viewer && !needsRules && !showWelcome && <WelcomeEffect username={viewer.profile.username} />}
+      {!needsRules && !showWelcome && <WelcomeEffect username={viewer?.profile.username ?? "trader"} />}
       {viewer && !needsRules && !showWelcome && <NotificationsGate />}
       {viewer && !needsRules && !showWelcome && (
         <WalletPrompt username={viewer.profile.username} hasWallet={Boolean(viewer.profile.elysium_address || viewer.profile.payout_address)} />
