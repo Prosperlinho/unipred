@@ -25,11 +25,9 @@ export function WelcomeEffect({ username }: { username: string }) {
   );
 
   useEffect(() => {
-    const today = new Date();
-    const key = `unipred-welcome-2027-${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}`;
+    const key = "unipred-welcome-2027-v2-session";
     try {
-      if (localStorage.getItem(key) || sessionStorage.getItem(key)) return;
-      localStorage.setItem(key, "1");
+      if (sessionStorage.getItem(key)) return;
       sessionStorage.setItem(key, "1");
     } catch {
       // Storage can be unavailable in some webviews; still show once this mount.
@@ -38,8 +36,8 @@ export function WelcomeEffect({ username }: { username: string }) {
     const showTimer = window.setTimeout(() => {
       setReduced(isReduced);
       setShow(true);
-    }, 0);
-    const hideTimer = window.setTimeout(() => setShow(false), isReduced ? 2600 : 5200);
+    }, 650);
+    const hideTimer = window.setTimeout(() => setShow(false), isReduced ? 3500 : 7000);
     return () => {
       window.clearTimeout(showTimer);
       window.clearTimeout(hideTimer);
@@ -49,7 +47,7 @@ export function WelcomeEffect({ username }: { username: string }) {
   if (!show) return null;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-[90] overflow-hidden" role="status" aria-label={`Welcome to UniPred, ${username}. Happy 2027.`}>
+    <div className="pointer-events-none fixed inset-0 z-[120] bg-black/25 overflow-hidden" role="status" aria-label={`Welcome to UniPred, ${username}. Happy 2027.`}>
       <style>{`
         @keyframes unipred-confetti-fall {
           0% { transform: translate3d(0,-8vh,0) rotate(0deg); opacity: 0; }
@@ -88,7 +86,7 @@ export function WelcomeEffect({ username }: { username: string }) {
 
       <div
         className="absolute inset-x-0 top-[9dvh] flex flex-col items-center px-6 text-center"
-        style={reduced ? undefined : { animation: "unipred-welcome-fade 5.2s ease both" }}
+        style={reduced ? undefined : { animation: "unipred-welcome-fade 7s ease both" }}
       >
         <div style={reduced ? undefined : { animation: "unipred-welcome-drop .95s cubic-bezier(.2,1.4,.4,1) both" }} className="relative">
           <div aria-hidden className="absolute -top-[9dvh] left-1/2 h-[9dvh] w-px -translate-x-1/2 bg-gradient-to-b from-transparent via-cream/50 to-cream/80" />
