@@ -21,6 +21,7 @@ import { PullToRefresh } from "./PullToRefresh";
 import { NotificationsGate } from "./NotificationsGate";
 import { SponsorBar } from "./SponsorBar";
 import { WalletPrompt } from "./WalletPrompt";
+import { WelcomeEffect } from "./WelcomeEffect";
 import { createClient } from "@/lib/supabase/server";
 
 export async function AppShell({ children }: { children: ReactNode }) {
@@ -103,6 +104,7 @@ export async function AppShell({ children }: { children: ReactNode }) {
         </RulesGate>
       )}
       {showWelcome ? <WelcomeGuide /> : <TourHost />}
+      {viewer && !needsRules && !showWelcome && <WelcomeEffect username={viewer.profile.username} />}
       {viewer && !needsRules && !showWelcome && <NotificationsGate />}
       {viewer && !needsRules && !showWelcome && (
         <WalletPrompt username={viewer.profile.username} hasWallet={Boolean(viewer.profile.elysium_address || viewer.profile.payout_address)} />
